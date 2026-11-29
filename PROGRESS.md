@@ -26,3 +26,5 @@
 - Verified: `git apply --check` passes for 0001 → 0002 → 0003 in order on a clean v1.35.2 copy, and the applied tree matches the edits; grepping the patched tree shows every removed route sits inside `if (!isStartosRuntime())`. No `node_modules` in `upstream/admin`, so `npx tsc --noEmit` was not run — imports checked by hand (`~/hooks/useManagedByStartos`, `#services/startos_service_backend` alias). Nothing built or run.
 - Handed over: BUILD-TODO.md — apply-check all three patches in order, `docker build .`, `cd upstream/admin && npm ci && npm run typecheck`, plus the StartOS-box checks.
 - Blocked: none. The `npx tsc --noEmit` check is deferred to the build machine.
+- Step 05a: added `admin/providers/startos_disk_info_provider.ts`, registered it after `drug_install_row_provider`, and made the disk reader resolve `/app/storage/nomad-disk-info.json` under StartOS.
+- Verified for 05a: provider writes only the `/app/storage` `fsSize` entry from `df -P -B1`; `calculateDiskUsage()` returns `[]` for empty `blockdevices`, so the UI remains safe. No build/install run yet.

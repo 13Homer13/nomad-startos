@@ -1,0 +1,116 @@
+diff --git a/admin/adonisrc.ts b/admin/adonisrc.ts
+index f3f09af..98f6902 100644
+--- a/admin/adonisrc.ts
++++ b/admin/adonisrc.ts
+@@ -59,6 +59,7 @@ export default defineConfig({
+     () => import('#providers/version_check_provider'),
+     () => import('#providers/gpu_passthrough_remediation_provider'),
+     () => import('#providers/drug_install_row_provider'),
++    () => import('#providers/startos_disk_info_provider'),
+   ],
+ 
+   /*
+diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
+index 4490410..f1342d8 100644
+--- a/admin/app/services/system_service.ts
++++ b/admin/app/services/system_service.ts
+@@ -38,6 +38,7 @@ import { invalidateAssistantNameCache } from '../../config/inertia.js'
+ import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
+ import { invalidateResponseStyleCache } from '../utils/response_style.js'
+ import { KiwixLibraryService } from '#services/kiwix_library_service'
++import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend.js'
+ 
+ @inject()
+ export class SystemService {
+@@ -46,6 +47,14 @@ export class SystemService {
+ 
+   constructor(private dockerService: DockerService) {}
+ 
++  private diskInfoPath(): string {
++    if (isStartosRuntime()) {
++      return path.join(STARTOS_STORAGE_ROOT, 'nomad-disk-info.json')
++    }
++
++    return path.join(process.cwd(), SystemService.diskInfoFile)
++  }
++
+   async checkServiceInstalled(serviceName: string): Promise<boolean> {
+     const services = await this.getServices({ installedOnly: true })
+     return services.some((service) => service.service_name === serviceName)
+@@ -404,7 +413,7 @@ export class SystemService {
+ 
+       try {
+         const diskInfoRawString = await getFile(
+-          path.join(process.cwd(), SystemService.diskInfoFile),
++          this.diskInfoPath(),
+           'string'
+         )
+ 
+diff --git a/admin/providers/startos_disk_info_provider.ts b/admin/providers/startos_disk_info_provider.ts
+new file mode 100644
+index 0000000..9542fc9
+--- /dev/null
++++ b/admin/providers/startos_disk_info_provider.ts
+@@ -0,0 +1,61 @@
++import logger from '@adonisjs/core/services/logger'
++import type { ApplicationService } from '@adonisjs/core/types'
++import { execFile } from 'node:child_process'
++import { mkdir, writeFile } from 'node:fs/promises'
++import path from 'node:path'
++import { promisify } from 'node:util'
++import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend.js'
++
++const execFileAsync = promisify(execFile)
++const DISK_INFO_FILE = 'nomad-disk-info.json'
++const DISK_INFO_INTERVAL_MS = 120_000
++
++export default class StartosDiskInfoProvider {
++  private timer: ReturnType<typeof setInterval> | null = null
++
++  constructor(protected app: ApplicationService) {}
++
++  async boot() {
++    if (this.app.getEnvironment() !== 'web') return
++    if (!isStartosRuntime()) return
++
++    await this.writeDiskInfo().catch((error: any) => {
++      logger.warn(`[StartosDiskInfoProvider] Failed to write disk info: ${error?.message ?? error}`)
++    })
++
++    this.timer = setInterval(() => {
++      this.writeDiskInfo().catch((error: any) => {
++        logger.warn(`[StartosDiskInfoProvider] Failed to refresh disk info: ${error?.message ?? error}`)
++      })
++    }, DISK_INFO_INTERVAL_MS)
++  }
++
++  async shutdown() {
++    if (this.timer) clearInterval(this.timer)
++  }
++
++  private async writeDiskInfo() {
++    const { stdout } = await execFileAsync('df', ['-P', '-B1', STARTOS_STORAGE_ROOT])
++    const lines = stdout.split(/\r?\n/).filter((line) => line.trim())
++
++    const fsSize = lines.slice(1).map((line) => {
++      const parts = line.split(/\s+/)
++      if (parts.length < 6) return null
++
++      return {
++        fs: parts[0],
++        size: Number(parts[1]),
++        used: Number(parts[2]),
++        available: Number(parts[3]),
++        use: parseInt(parts[4].replace('%', ''), 10),
++        mount: parts.slice(5).join(' '),
++      }
++    }).filter((entry): entry is NonNullable<typeof entry> => entry !== null)
++
++    await mkdir(STARTOS_STORAGE_ROOT, { recursive: true })
++    await writeFile(
++      path.join(STARTOS_STORAGE_ROOT, DISK_INFO_FILE),
++      JSON.stringify({ diskLayout: { blockdevices: [] }, fsSize }, null, 2)
++    )
++  }
++}
+\ No newline at end of file
