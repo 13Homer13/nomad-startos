@@ -1,0 +1,149 @@
+diff --git a/admin/database/seeders/service_seeder.ts b/admin/database/seeders/service_seeder.ts
+index 3a57e60..4ccc64d 100644
+--- a/admin/database/seeders/service_seeder.ts
++++ b/admin/database/seeders/service_seeder.ts
+@@ -8,6 +8,7 @@ import {
+   mergeContainerConfigPreservingHostPorts,
+   mergeUiLocationPreservingHostPort,
+ } from '../../app/utils/service_catalog_merge.js'
++import { isStartosRuntime } from '../../app/services/startos_service_backend.js'
+ 
+ type ServiceSeedRecord = Omit<
+   ModelAttributes<Service>,
+@@ -28,6 +29,17 @@ type ServiceSeedRecord = Omit<
+   | 'auto_update_disabled_reason'
+ > & { metadata?: string | null }
+ 
++// Apps StartOS runs as its own daemons. Under the StartOS runtime the seeder seeds only
++// these, plus Ollama as an optional dependency, and never writes the removed catalog rows
++// (Supply Depot, legacy Kolibri, Translate).
++const STARTOS_BUNDLED_SERVICES = new Set([
++  SERVICE_NAMES.KIWIX,
++  SERVICE_NAMES.KOLIBRI_GEN2,
++  SERVICE_NAMES.FLATNOTES,
++  SERVICE_NAMES.CYBERCHEF,
++  SERVICE_NAMES.QDRANT,
++])
++
+ export default class ServiceSeeder extends BaseSeeder {
+   // Use environment variable with fallback to production default
+   private static NOMAD_STORAGE_ABS_PATH = env.get(
+@@ -590,6 +602,11 @@ export default class ServiceSeeder extends BaseSeeder {
+   ]
+ 
+   async run() {
++    if (isStartosRuntime()) {
++      await this.runStartos()
++      return
++    }
++
+     const existingServices = await Service.query().select([
+       'service_name',
+       'is_custom',
+@@ -651,4 +668,49 @@ export default class ServiceSeeder extends BaseSeeder {
+       }
+     }
+   }
++
++  // StartOS runs the bundled apps as its own daemons, so the catalog rows are the only thing
++  // this seeds: the five bundled apps are installed, Ollama is an optional dependency, and the
++  // removed catalog entries (Supply Depot, legacy Kolibri, Translate) are never written. The
++  // catalog-sync loop runs on every boot, so it must not re-add a skipped row or flip a row
++  // back to uninstalled.
++  private async runStartos() {
++    const existingServices = await Service.query().select([
++      'service_name',
++      'is_custom',
++      'installed',
++      'installation_status',
++    ])
++    const existingServiceMap = new Map(existingServices.map((s) => [s.service_name, s]))
++
++    const catalog = ServiceSeeder.DEFAULT_SERVICES.filter(
++      (service) =>
++        STARTOS_BUNDLED_SERVICES.has(service.service_name) ||
++        service.service_name === SERVICE_NAMES.OLLAMA
++    )
++
++    const newServices = catalog
++      .filter((service) => !existingServiceMap.has(service.service_name))
++      .map((service) => ({
++        ...service,
++        installed: STARTOS_BUNDLED_SERVICES.has(service.service_name),
++        installation_status: 'idle',
++      }))
++
++    if (newServices.length > 0) {
++      await Service.createMany([...newServices])
++    }
++
++    for (const service of catalog) {
++      const existing = existingServiceMap.get(service.service_name)
++      if (!existing || existing.is_custom) continue
++      if (!STARTOS_BUNDLED_SERVICES.has(service.service_name)) continue
++      if (!existing.installed || existing.installation_status !== 'idle') {
++        await Service.query().where('service_name', service.service_name).update({
++          installed: true,
++          installation_status: 'idle',
++        })
++      }
++    }
++  }
+ }
+diff --git a/admin/providers/gpu_passthrough_remediation_provider.ts b/admin/providers/gpu_passthrough_remediation_provider.ts
+index 2263f12..29511d9 100644
+--- a/admin/providers/gpu_passthrough_remediation_provider.ts
++++ b/admin/providers/gpu_passthrough_remediation_provider.ts
+@@ -1,5 +1,6 @@
+ import logger from '@adonisjs/core/services/logger'
+ import type { ApplicationService } from '@adonisjs/core/types'
++import { isStartosRuntime } from '../app/services/startos_service_backend.js'
+ 
+ /**
+  * Detects Ollama's silent CPU fallback after admin / host restart, and auto-remediates
+@@ -39,6 +40,7 @@ export default class GpuPassthroughRemediationProvider {
+ 
+   async boot() {
+     if (this.app.getEnvironment() !== 'web') return
++    if (isStartosRuntime()) return
+ 
+     setImmediate(async () => {
+       try {
+diff --git a/admin/providers/kiwix_migration_provider.ts b/admin/providers/kiwix_migration_provider.ts
+index e9bccf7..35e6da4 100644
+--- a/admin/providers/kiwix_migration_provider.ts
++++ b/admin/providers/kiwix_migration_provider.ts
+@@ -1,5 +1,6 @@
+ import logger from '@adonisjs/core/services/logger'
+ import type { ApplicationService } from '@adonisjs/core/types'
++import { isStartosRuntime } from '../app/services/startos_service_backend.js'
+ 
+ /**
+  * Checks whether the installed kiwix container is still using the legacy glob-pattern
+@@ -15,6 +16,7 @@ export default class KiwixMigrationProvider {
+   async boot() {
+     // Only run in the web (HTTP server) environment — skip for ace commands and tests
+     if (this.app.getEnvironment() !== 'web') return
++    if (isStartosRuntime()) return
+ 
+     // Defer past synchronous boot so DB connections and all providers are fully ready
+     setImmediate(async () => {
+diff --git a/admin/providers/qdrant_restart_policy_provider.ts b/admin/providers/qdrant_restart_policy_provider.ts
+index b909242..0cba449 100644
+--- a/admin/providers/qdrant_restart_policy_provider.ts
++++ b/admin/providers/qdrant_restart_policy_provider.ts
+@@ -1,5 +1,6 @@
+ import logger from '@adonisjs/core/services/logger'
+ import type { ApplicationService } from '@adonisjs/core/types'
++import { isStartosRuntime } from '../app/services/startos_service_backend.js'
+ 
+ /**
+  * Ensures the nomad_qdrant container has the `unless-stopped` restart policy.
+@@ -16,6 +17,7 @@ export default class QdrantRestartPolicyProvider {
+ 
+   async boot() {
+     if (this.app.getEnvironment() !== 'web') return
++    if (isStartosRuntime()) return
+ 
+     setImmediate(async () => {
+       try {
