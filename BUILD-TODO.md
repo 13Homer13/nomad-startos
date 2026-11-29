@@ -61,3 +61,9 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - Each of the five UI interfaces asks for username `nomad` + that password, then opens the right app, over LAN https and over Tor.
 - A Kolibri interactive exercise loads (the zip-content iframe on port 8311); record it if it does not.
 - Open the UI over plain `http://` and confirm the session survives (cookie is not `Secure`).
+
+## Step 10 — app links
+
+- `git -C upstream apply --check ../patches/0006-startos-links.patch` after 0001–0005 — expect clean apply in order.
+- `make x86 && make install`
+- From a LAN https session and from a Tor session, click every tile on the Command Center: each must open the matching app on the same kind of address the session is using (LAN IP/.local, or the onion).

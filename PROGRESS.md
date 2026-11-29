@@ -67,3 +67,10 @@
 - Verified: `git apply --check` passes 0001 → 0005 in order on clean v1.35.2; interface ports match `utils.ts`; no MySQL/Redis/Qdrant binding. `npx tsc --noEmit` not run (no `node_modules`).
 - Handed over: BUILD-TODO.md — apply-check, install, critical-task/5-interface/8311/plain-HTTP checks.
 - Blocked: none.
+
+## Step 10 — patch: Command Center links to the apps — done
+- Changed: `startos/main.ts` writes `startos-links.json` on the main volume, keyed by each app's `ui_location` port, from the interfaces' `nonLocal` published URLs (`.const()`); `patches/0006-startos-links.patch` adds `GET /api/startos/links` and makes `getServiceLink` pick the URL with the browser's hostname, else the same protocol, else the first; `custom_url` keeps overriding.
+- Decisions: keyed by port rather than service name so the one-argument `getServiceLink` call sites (home, apps, supply depot, AppUrlModal, logs) need no signature change. The endpoint is flag-guarded and returns `{}` without the file, so Docker behavior is untouched.
+- Verified: `git apply --check` passes 0001 → 0006 in order on clean v1.35.2; the port keys match `utils.ts` and the seeder's `ui_location` values; `nonLocal` keeps LAN/.local/domain/onion and drops loopback/bridge.
+- Handed over: BUILD-TODO.md — apply-check, LAN-https and Tor tile checks.
+- Blocked: none.

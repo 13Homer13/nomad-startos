@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { i18n } from './i18n'
 import { storeJson } from './fileModels/store.json'
 import { sdk } from './sdk'
@@ -32,6 +33,25 @@ export const main = sdk.setupMain(async ({ effects }) => {
       return hostnames[0] ? addressInfo.toUrl(hostnames[0]) : ''
     })
     .const()
+
+  const links: Record<string, string[]> = {}
+  for (const [hostId, port, ifaceId] of [
+    ['kiwix-multi', kiwixPort, 'kiwix'],
+    ['kolibri-multi', kolibriPort, 'kolibri'],
+    ['notes-multi', flatnotesPort, 'notes'],
+    ['cyberchef-multi', cyberchefPort, 'cyberchef'],
+  ] as const) {
+    links[String(port)] = await sdk.host
+      .getOwn(effects, hostId, host => {
+        const iface = host?.bindings[port]?.interfaces[ifaceId]
+        return iface ? iface.addressInfo.nonLocal.format() : []
+      })
+      .const()
+  }
+  await writeFile(
+    sdk.volumes.main.subpath('startos-links.json'),
+    JSON.stringify(links, null, 2),
+  )
 
   const mysqlSub = sdk.SubContainer.of(
     effects,
