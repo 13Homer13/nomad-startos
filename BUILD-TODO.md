@@ -74,3 +74,8 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - `make x86 && make install`
 - Without Ollama: the dashboard is fine, AI shows unavailable, and the logs have no errors.
 - Install the `ollama` package: NOMAD restarts once, pull a small model, chat, and upload a KB file — confirm it gets embedded into Qdrant.
+
+## Step 12 — backups, versions, docs
+
+- `make` (both arches) — expect both `.s9pk` builds to succeed.
+- Backup the service, uninstall, restore the backup: notes, settings, Kolibri progress, the knowledge base and its Qdrant embeddings must come back; content must not be in the backup.

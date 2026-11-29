@@ -1,18 +1,15 @@
 <p align="center">
-  <img src="icon.svg" alt="Hello World Logo" width="21%">
+  <img src="icon.svg" alt="Project NOMAD Logo" width="21%">
 </p>
 
-# Hello World on StartOS
+# Project NOMAD on StartOS
 
 > Everything not listed in this document should behave the same as upstream
-> Hello World. If a feature, setting, or behavior is not mentioned here, the
-> upstream documentation is accurate and fully applicable — see the
+> Project NOMAD. If a feature, setting, or behavior is not mentioned here,
+> the upstream documentation is accurate and fully applicable — see the
 > Documentation section of `instructions.md` for links.
 
-[Hello World](https://github.com/Start9Labs/hello-world) is Start9's demonstration service: a single page that proves a package installs, starts, publishes an address, and can be backed up. It exists to be the simplest possible working example of a StartOS package, and this repository is the reference a new package is measured against.
-
-- **Upstream repo:** <https://github.com/Start9Labs/hello-world>
-- **Wrapper repo:** <https://github.com/Start9Labs/hello-world-startos>
+[Project NOMAD](https://github.com/Crosstalk-Solutions/project-nomad) is an offline-first knowledge and education server: a Command Center that manages an offline library, courses, notes, data tools and a local AI assistant. On StartOS every piece runs as a daemon of this one package, with no Docker socket.
 
 ---
 
@@ -27,7 +24,7 @@
 - [Actions](#actions)
 - [Tasks](#tasks)
 - [Health Checks](#health-checks)
-- [Backups and Restore](#backups-and-restore)
+- [Backups and Restore](#backup-and-restore)
 - [Limitations and Differences](#limitations-and-differences)
 - [Quick Reference for AI Consumers](#quick-reference-for-ai-consumers)
 
@@ -35,104 +32,173 @@
 
 ## Image and Container Runtime
 
-One image, and it is the only package here built for every architecture StartOS supports.
+The Command Center image is built from the pinned upstream submodule by the root `Dockerfile`, with `patches/*.patch` applied to a copy of the source in its `patched` stage; every other image is the upstream image. All run on x86_64 and aarch64, and every daemon uses its image's own entrypoint.
 
-| Property      | Value                            |
-| ------------- | -------------------------------- |
-| Image         | `ghcr.io/start9labs/hello-world` |
-| Architectures | x86_64, aarch64, **riscv64**     |
-| Command       | `hello-world`                    |
+The patches, each applied in numeric order:
 
-| Subcontainer      | Purpose                                       |
-| ----------------- | --------------------------------------------- |
-| `hello-world-sub` | The `primary` daemon — the one to `attach` to |
+| Patch                                    | Purpose                                                                         |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `0001-startos-service-backend.patch`     | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`   |
+| `0002-startos-providers-seeder.patch`    | Skip boot-time Docker fixers; seed only the bundled apps and Ollama             |
+| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI              |
+| `0004-startos-disk-gpu-benchmark.patch`  | Write disk info and run the benchmark locally; GPU is the Ollama package's job  |
+| `0005-startos-plain-http-cookie.patch`   | Keep the session cookie usable on the plain HTTP leg                            |
+| `0006-startos-links.patch`               | Serve app links from this package's interface addresses instead of guessing     |
+| `0007-startos-ollama.patch`              | Take Ollama from the package's bridge address; hide the remote-host setting     |
 
-riscv64 is included because this package doubles as the smoke test for a new StartOS platform: if Hello World installs and starts, the packaging runtime works there.
+| Subcontainer  | Image                    | Purpose                                                                |
+| ------------- | ------------------------ | ---------------------------------------------------------------------- |
+| `nomad-sub`   | this package's Dockerfile | The Command Center on 8080, and the one-shot that seeds the Kiwix library |
+| `mysql-sub`   | `mysql`                  | The database on 3306                                                   |
+| `redis-sub`   | `redis`                  | The queue and cache on 6379                                            |
+| `qdrant-sub`  | `qdrant/qdrant`          | Embeddings for the knowledge base on 6333/6334                         |
+| `kiwix-sub`   | `ghcr.io/kiwix/kiwix-serve` | Offline library on 8090                                             |
+| `kolibri-sub` | `learningequality/kolibri` | Courses on 8310, zip content on 8311                                  |
+| `flatnotes-sub` | `dullage/flatnotes`    | Notes on 8200                                                          |
+| `cyberchef-sub` | `ghcr.io/gchq/cyberchef` | Data tools on 8100                                                    |
+
+CyberChef's container gets a packaged nginx config that moves it off the image's default port; the others run their images unmodified.
 
 ## Volume and Data Layout
 
-One volume, and effectively nothing in it.
+Four volumes. Only three are mounted into a subcontainer, and the `content` volume is the only one not backed up.
 
-| Volume | Mount Point | Purpose                             |
-| ------ | ----------- | ----------------------------------- |
-| `main` | `/data`     | Mounted, but the app writes nothing |
+| Volume    | Mount point                          | Holds                                                                  |
+| --------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| `main`    | `/app/storage` (Command Center)      | Settings, notes, knowledge-base uploads, Qdrant, the Kolibri home, logs |
+| `content` | `/app/storage/zim`, `/app/storage/maps`, `/data` (Kiwix) | ZIM libraries and map extracts                    |
+| `db`      | `/var/lib/mysql` (MySQL)             | The database                                                           |
+| `startos` | none                                 | `store.json` with the generated secrets                                |
 
-The volume is here to demonstrate the shape a package takes, not because there is state to keep.
+`startos-links.json` is written to `main` on every start and read by the Command Center's link builder.
 
 ## File Models
 
-None. There is no configuration file and nothing for the package to write.
+`store.json` on the `startos` volume is the only model. It holds `appKey`, `mysqlRootPassword`, `mysqlPassword`, and `uiPassword`.
+
+The first three are generated by init whenever they are empty, so a fresh install and a restore that lost the file both heal. `uiPassword` is generated only by the Set Web UI Password action. Init never overwrites a value that exists, so a hand edit survives unless that key was emptied; writing one yourself must use the same character set and length the package generates.
+
+`startos-links.json` on `main` has no model: `main.ts` rewrites it on every start and on any change to an interface address, and a hand edit is lost.
 
 ## Dependencies
 
-None.
+One optional dependency, **Ollama**, `kind: running` with its `primary` health check. Its bridge address is resolved in `main.ts` and passed to the Command Center as `NOMAD_OLLAMA_URL`; nothing is written when it is absent, and the AI assistant simply reports itself unavailable. No package volume is mounted.
 
 ## Network Access and Interfaces
 
-One interface, serving the page.
+Six HTTP interfaces, every one behind the same StartOS basic-auth gate.
 
-| Interface | Id   | Type | Port | Description                      |
-| --------- | ---- | ---- | ---- | -------------------------------- |
-| Web UI    | `ui` | ui   | 80   | The web interface of Hello World |
+| Interface        | Id            | Type | Port |
+| ---------------- | ------------- | ---- | ---- |
+| Web UI           | `ui`          | ui   | 8080 |
+| Information Library | `kiwix`    | ui   | 8090 |
+| Education Platform | `kolibri`   | ui   | 8310 |
+| Kolibri Content  | `kolibri-zip` | api  | 8311 |
+| Notes            | `notes`       | ui   | 8200 |
+| Data Tools       | `cyberchef`   | ui   | 8100 |
 
-The port is bound on the `ui-multi` MultiHost and is not masked.
+The Kolibri Content interface is the alternate origin Kolibri loads interactive exercises from. It is pinned to the same external port as its internal port so the page's derived URL reaches it; it is not meant to be opened directly.
+
+MySQL, Redis and Qdrant are loopback listeners and publish no interface.
 
 ## Installation and First-Run Flow
 
-Nothing to configure and nothing to reveal. Install it, start it, open the address, and you should see the page. There is no task, no account, and no credential.
+A fresh install raises a critical task to set the web UI password; the service does not start until the action has run. After that the Command Center's entrypoint runs its database migrations and seeds the catalog, then serves the UI. No content is preloaded — the library starts empty with a valid empty Kiwix catalog.
 
-**That is the whole test.** If the page loads, StartOS installed a package, started its daemon, published an address, and routed a request to it.
+The easy-setup wizard is available from the Command Center and is the intended path for choosing the first content collections.
 
 ## Actions
 
-None.
+**Set Web UI Password** / **Reset Web UI Password** (one action whose name changes with state) — run it from the critical task on first install, or later to rotate the credential. It replaces `uiPassword` in `store.json`, so every interface starts challenging the new password immediately; browsers cache the old one, so a private window is the quickest way to see the change. It takes a moment and does not interrupt a running service beyond a proxy reconfiguration. Running it again is safe and always replaces the previous value; the new password is displayed once.
 
 ## Tasks
 
-None. This package raises no tasks, so the service is never held on a prompt and its ordinary controls are always available.
+One task is created, the critical Set Web UI Password task, raised whenever `uiPassword` is empty. Running the action clears it. It returns if the password is cleared again.
+
+No dependency tasks are created; an absent Ollama package is reported through the dependency itself and by the AI pages.
 
 ## Health Checks
 
-One check, on the only daemon.
+Each daemon has one check. A failure means that daemon is not answering, not that the service is merely slow — the first place to look is the service log for the failing daemon.
 
-| Check     | Displayed       | Method               |
-| --------- | --------------- | -------------------- |
-| `primary` | "Web Interface" | Port 80 is listening |
+| Daemon  | What it probes                                    | Notes                                                     |
+| ------- | ------------------------------------------------- | --------------------------------------------------------- |
+| `mysql` | `mysqladmin ping` as `nomad_user`                 | Internal only; a failure also blocks the Command Center    |
+| `redis` | `redis-cli ping`                                  | Internal only                                              |
+| `qdrant` | `GET /readyz`                                    | Internal only                                              |
+| `nomad` | `GET /api/health`                                 | Five-minute grace period while the first-start migrations run |
+| apps    | each app's own HTTP root                          | The four app tiles also depend on this                     |
 
-A failure means the container did not start, which on a working StartOS should not happen — the service logs will say why.
+If `nomad` fails after the grace period, the entrypoint's migration or seed log lines give the cause. If an app fails, its own log does.
 
 ## Backups and Restore
 
-The `main` volume is copied wholesale — `sdk.Backups.ofVolumes('main')`. In practice **the backup is empty**, because the app writes nothing. It is here so the backup and restore paths are exercised, not because there is anything to lose.
+The database is **dumped and replayed**, not copied: `withMysqlDump` runs `mysqldump` on backup and rebuilds the schema, the `nomad_user` account and the data on restore. The `main` and `startos` volumes are copied wholesale, so settings, notes, Kolibri progress, knowledge-base uploads, embeddings and the generated secrets come back.
+
+The `content` volume is deliberately excluded — it is large and re-downloadable from the Command Center. A restored instance therefore starts with an empty library and maps until content is downloaded again, while the catalog, notes and AI knowledge base are intact. Ollama is not part of the backup; install it before or after a restore, and its models are re-downloaded through its own package.
 
 ## Limitations and Differences
 
-1. **It does nothing.** That is the point — it is a demonstration and a smoke test, not a useful service.
-2. **No configuration, no actions, no state.**
-3. **The volume is mounted but unused.**
+1. **The Supply Depot is removed.** The bundled apps are fixed; there is no in-app install of extra containers and no custom-container support.
+2. **There is no Dozzle log viewer.** Use the StartOS service log.
+3. **Updates and start/stop come from StartOS.** In-app update buttons, auto-update schedules and the updater worker are gone; the update page retains only the content-update sections.
+4. **Legacy Kolibri and Translate are not present.**
+5. **GPU passthrough is not configured here.** Install the Ollama package; its package owns detection and device access.
+6. **AI needs Ollama.** The AI settings pages work only when that package is installed.
+7. **Downloaded content is not backed up**, and it can be many gigabytes; watch the disk usage on the System page.
+8. **The benchmark leaderboard submission only accepts a run made entirely on this box.** A remote AI host blocks submission until it is cleared.
 
 ---
 
 ## Quick Reference for AI Consumers
 
 ```yaml
-package_id: hello-world
-image: ghcr.io/start9labs/hello-world
+package_id: project-nomad
+image: built from the root Dockerfile (requested image id: nomad)
 architectures:
   - x86_64
   - aarch64
-  - riscv64
 subcontainers:
-  - hello-world-sub # the only container
+  - nomad-sub # Command Center + kiwix-library oneshot
+  - mysql-sub
+  - redis-sub
+  - qdrant-sub
+  - kiwix-sub
+  - kolibri-sub
+  - flatnotes-sub
+  - cyberchef-sub
 volumes:
-  main: /data # mounted but unused
-file_models: []
-startos_managed_env_vars: []
-dependencies: []
+  main: /app/storage # plus content subpaths in nomad-sub
+  content: /app/storage/zim, /app/storage/maps, /data
+  db: /var/lib/mysql
+  startos: unmounted; store.json
+file_models:
+  - startos/store.json
+startos_managed_env_vars:
+  - NOMAD_RUNTIME
+  - APP_KEY
+  - DB_PASSWORD
+  - NOMAD_OLLAMA_URL # only while the Ollama package is installed
+dependencies:
+  - ollama # optional, running, health check primary
 interfaces:
-  ui: { type: ui, port: 80 }
-actions: []
-tasks: []
+  ui: { type: ui, port: 8080 }
+  kiwix: { type: ui, port: 8090 }
+  kolibri: { type: ui, port: 8310 }
+  kolibri-zip: { type: api, port: 8311 }
+  notes: { type: ui, port: 8200 }
+  cyberchef: { type: ui, port: 8100 }
+actions:
+  - set-password
+tasks:
+  - { action: set-password, severity: critical }
 health_checks:
-  - primary # displayed "Web Interface"
+  - mysql
+  - redis
+  - qdrant
+  - nomad
+  - kiwix
+  - kolibri
+  - flatnotes
+  - cyberchef
 ```

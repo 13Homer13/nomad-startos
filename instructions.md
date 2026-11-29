@@ -1,25 +1,44 @@
-# Hello World
-
-You've installed Hello World — there's nothing to configure and nothing to set up. This page covers how to open the page it serves and where to read more. (If you're a developer, Hello World is also the reference example for packaging.)
+# Project NOMAD
 
 ## Documentation
 
-- [Hello World upstream docs](https://github.com/Start9Labs/hello-world/blob/master/README.md) — the README for the web server this package runs.
-- [StartOS Packaging Guide](https://docs.start9.com/packaging) — how to build a StartOS service package from that template.
+- [Project NOMAD README](https://github.com/Crosstalk-Solutions/project-nomad/blob/main/README.md) — what the project is and every capability it bundles.
+- [Project NOMAD FAQ](https://github.com/Crosstalk-Solutions/project-nomad/blob/main/FAQ.md) — common questions, including content sizes.
 
 ## What you get on StartOS
 
-- **A running web server** that serves a single static page.
-- **Nothing to configure and no actions** — the service starts on its own and is immediately usable.
+Six addresses: the **Command Center** (the dashboard that ties everything together), the **Information Library**, the **Education Platform** with its interactive exercises, **Notes**, and **Data Tools**. Settings, notes, course progress and the AI knowledge base survive a backup.
 
 ## Getting set up
 
-There's no setup wizard, no admin password, no first-run prompt — Hello World is usable the moment it starts. To view the page it serves:
+1. On the service page, run **Set Web UI Password** from the critical task. Pick a place to save it — the username is `nomad` and the password is shown only once.
+2. Open the **Web UI** address and enter those credentials. The browser asks once per address, so expect the prompt again on each app you open.
+3. In the Command Center, run **Easy Setup** to pick the first content collections, then let them download.
+4. For the AI assistant, install the **Ollama** package from the marketplace. NOMAD finds it automatically, adds an **AI Assistant** tile, and lets you pull models from its settings. Nothing to configure by hand.
+5. Download more library and map content from the Command Center whenever you want it.
 
-1. Open Hello World's **Dashboard** tab.
-2. Click the **Web UI** interface to open the served page in your browser.
+## Using Project NOMAD
+
+The Command Center dashboard is the hub: each tile opens its app, and the Settings pages manage models, content updates and the systems pages.
+
+### Information Library
+
+Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here.
+
+### Education Platform
+
+Khan Academy courses with progress tracking. Interactive exercises load inside this app from its own content address.
+
+### Notes and Data Tools
+
+Notes is a local Markdown notebook; Data Tools is CyberChef for encoding, encrypting and analysing data. Both are yours alone on this server.
+
+### AI Assistant
+
+Available once the Ollama package is installed. Pull a model in its settings, then chat; documents you upload to the knowledge base are embedded so answers can cite them.
 
 ## Limitations
 
-- Hello World is intentionally minimal. It is not a useful service on its own; it exists to demonstrate the StartOS packaging system.
-- The page content is static and cannot be customized through the StartOS UI.
+- Downloaded content is large and is **not** included in backups. Settings, notes, progress and the knowledge base are — re-download the library after a restore.
+- The Supply Depot is gone: the bundled apps are fixed, with no custom containers.
+- Updates, start/stop and resource graphs are handled from StartOS rather than in the app.

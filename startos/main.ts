@@ -188,8 +188,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
               '-h',
               '127.0.0.1',
               '-u',
-              'root',
-              `-p${store.mysqlRootPassword}`,
+              'nomad_user',
+              `-p${store.mysqlPassword}`,
             ],
             mysqlSub,
             {

@@ -81,3 +81,10 @@
 - Verified: `git apply --check` passes 0001 → 0007 in order on clean v1.35.2; env is absent (not placeholder) without the package, matching the bridge-address rule; the dependency id used by the manifest equals the `getBridgeAddress` package id.
 - Handed over: BUILD-TODO.md — apply-check, without-Ollama check, install/chat/KB-embed checks.
 - Blocked: none.
+
+## Step 12 — backups, versions, README and instructions — done
+- Changed: `backups.ts` (`withMysqlDump` for `db` as `nomad_user` + `addVolume('main')` + `addVolume('startos')`, `content` excluded), `versions/current.ts` → `1.35.2:0` with real notes in 5 locales, full `README.md` rewrite (architecture, patch list, volumes, backups, bump recipe), `instructions.md` rewrite (password-first, easy setup, Ollama, backup caveat). The mysql ready check now authenticates as `nomad_user`, because `withMysqlDump`'s restore sets root's password to the dump account's.
+- Decisions: no historical version file — `current.ts` carries an empty migration, so the guide's in-place bump rule applies and the step's `v1.35.2.0.ts` would duplicate it. Bump recipe in the README: move the submodule tag, refresh patches, re-pin the seeder images, redo the device checks.
+- Verified: README headings are the required set in order and every claim matches `main.ts`, `interfaces.ts`, `backups.ts` and the patch list; ports/volumes in the README match the code; no image tags or upstream version in either doc.
+- Handed over: BUILD-TODO.md — both-arch build, backup/restore check.
+- Blocked: none.
