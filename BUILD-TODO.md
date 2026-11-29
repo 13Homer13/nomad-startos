@@ -39,3 +39,9 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 ## Step 06 — manifest, volumes, secrets
 
 - `npm ci && npm run check && make x86` — expect an `.s9pk`; it may not start yet. Check that the manifest lists all 8 images, `main`/`content`/`db`/`startos` volumes and an Apache-2.0 license.
+
+## Step 07 — core daemons
+
+- `make x86 && make install`
+- Expect the service to reach "running", and the logs to show the migrations and the seed finished.
+- `start-cli package logs project-nomad | grep -E "docker.sock|ENOENT /var/run|managed by StartOS|dockerode"` — expect no matches. If any appear, stop and record them.

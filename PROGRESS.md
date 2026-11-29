@@ -44,3 +44,10 @@
 - Verified: manifest read back against the 00-main table; every description within the short/long limits; `sdk.volumes.startos` type is derived from the declared volumes, so the store path is compile-checked. No `node_modules`, so `npx tsc --noEmit` was not run.
 - Handed over: BUILD-TODO.md — `npm ci && npm run check && make x86`.
 - Blocked: none.
+
+## Step 07 — core daemons: MySQL, Redis, Qdrant, Command Center — done
+- Changed: `startos/main.ts` — 4 daemons (`mysql` on `db` at `/var/lib/mysql`, `redis` ephemeral, `qdrant` on `main/qdrant`, `nomad` with `main` + `content/zim` + `content/maps`), upstream entrypoint for mysql/nomad/qdrant, `uiPort` → 8080, i18n keys for the new health strings.
+- Decisions: mysql is ready on `mysqladmin ping` as root; redis on `redis-cli ping`; qdrant on `/readyz` via `checkWebUrl` (its image has no curl); nomad on `curl --fail /api/health` with a 5-minute grace period for first-boot migrations, `requires: ['mysql','redis']`. Env mirrors the compose admin block, including `DB_NAME`, `DB_SSL`, `LOG_LEVEL`, `DISABLE_COMPRESSION`; all hosts are `127.0.0.1`. Redis uses `--save '' --appendonly no` per the cache recipe and keeps no volume.
+- Verified: reviewed every line of `entrypoint.sh` and the compose env block against `main.ts` — Redis wait, migrations and seed run from the entrypoint, and no Docker hostname (`mysql`, `redis`, `host.docker.internal`) is used; requires and mounts match 00-main. Hand-checked `useEntrypoint`, `runHealthScript`, `checkWebUrl` and `Mounts.of()` against the SDK source. No `node_modules`, so `npx tsc --noEmit` was not run.
+- Handed over: BUILD-TODO.md — `make x86 && make install`, log check, docker-socket grep.
+- Blocked: none.

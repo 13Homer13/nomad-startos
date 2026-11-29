@@ -1,43 +1,207 @@
 import { i18n } from './i18n'
+import { storeJson } from './fileModels/store.json'
 import { sdk } from './sdk'
 import { uiPort } from './utils'
 
 export const main = sdk.setupMain(async ({ effects }) => {
-  /**
-   * ======================== Setup (optional) ========================
-   *
-   * Fetch any resources or run any preliminary commands here.
-   */
-  console.info(i18n('Starting Hello World!'))
+  console.info(i18n('Starting Project NOMAD!'))
 
-  /**
-   * ======================== Daemons ========================
-   *
-   * Define one or more daemons that make up the service runtime. Each daemon
-   * declares a `ready` health check, run on every polling interval, that reports
-   * its state to the user.
-   */
-  return sdk.Daemons.of(effects).addDaemon('primary', {
-    subcontainer: sdk.SubContainer.of(
-      effects,
-      { imageId: 'hello-world' },
-      sdk.Mounts.of().mountVolume({
+  const store = await storeJson.read().const(effects)
+  if (!store?.appKey) {
+    throw new Error(i18n('Missing generated secrets; reinstall the service.'))
+  }
+  if (!store.mysqlRootPassword || !store.mysqlPassword) {
+    throw new Error(i18n('Missing generated secrets; reinstall the service.'))
+  }
+
+  const mysqlSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'mysql' },
+    sdk.Mounts.of().mountVolume({
+      volumeId: 'db',
+      subpath: null,
+      mountpoint: '/var/lib/mysql',
+      readonly: false,
+    }),
+    'mysql-sub',
+  )
+
+  const redisSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'redis' },
+    sdk.Mounts.of(),
+    'redis-sub',
+  )
+
+  const qdrantSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'qdrant' },
+    sdk.Mounts.of().mountVolume({
+      volumeId: 'main',
+      subpath: 'qdrant',
+      mountpoint: '/qdrant/storage',
+      readonly: false,
+    }),
+    'qdrant-sub',
+  )
+
+  const nomadSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'nomad' },
+    sdk.Mounts.of()
+      .mountVolume({
         volumeId: 'main',
         subpath: null,
-        mountpoint: '/data',
+        mountpoint: '/app/storage',
+        readonly: false,
+      })
+      .mountVolume({
+        volumeId: 'content',
+        subpath: 'zim',
+        mountpoint: '/app/storage/zim',
+        readonly: false,
+      })
+      .mountVolume({
+        volumeId: 'content',
+        subpath: 'maps',
+        mountpoint: '/app/storage/maps',
         readonly: false,
       }),
-      'hello-world-sub',
-    ),
-    exec: { command: ['hello-world'] },
-    ready: {
-      display: i18n('Web Interface'),
-      fn: () =>
-        sdk.healthCheck.checkPortListening(effects, uiPort, {
-          successMessage: i18n('The web interface is ready'),
-          errorMessage: i18n('The web interface is not ready'),
-        }),
-    },
-    requires: [],
-  })
+    'nomad-sub',
+  )
+
+  return sdk.Daemons.of(effects)
+    .addDaemon('mysql', {
+      subcontainer: mysqlSub,
+      exec: {
+        command: sdk.useEntrypoint(['--bind-address=127.0.0.1']),
+        env: {
+          MYSQL_ROOT_PASSWORD: store.mysqlRootPassword,
+          MYSQL_DATABASE: 'nomad',
+          MYSQL_USER: 'nomad_user',
+          MYSQL_PASSWORD: store.mysqlPassword,
+        },
+      },
+      ready: {
+        display: null,
+        fn: () =>
+          sdk.healthCheck.runHealthScript(
+            [
+              'mysqladmin',
+              'ping',
+              '-h',
+              '127.0.0.1',
+              '-u',
+              'root',
+              `-p${store.mysqlRootPassword}`,
+            ],
+            mysqlSub,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('MySQL is not ready'),
+              message: () => i18n('MySQL is ready'),
+            },
+          ),
+      },
+      requires: [],
+    })
+    .addDaemon('redis', {
+      subcontainer: redisSub,
+      exec: {
+        command: [
+          'redis-server',
+          '--bind',
+          '127.0.0.1',
+          '--protected-mode',
+          'yes',
+          '--save',
+          '',
+          '--appendonly',
+          'no',
+        ],
+      },
+      ready: {
+        display: null,
+        fn: () =>
+          sdk.healthCheck.runHealthScript(
+            ['redis-cli', '-h', '127.0.0.1', 'ping'],
+            redisSub,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('Redis is not ready'),
+              message: () => i18n('Redis is ready'),
+            },
+          ),
+      },
+      requires: [],
+    })
+    .addDaemon('qdrant', {
+      subcontainer: qdrantSub,
+      exec: {
+        command: sdk.useEntrypoint(),
+        env: {
+          QDRANT__TELEMETRY_DISABLED: 'true',
+          QDRANT__SERVICE__HOST: '127.0.0.1',
+        },
+      },
+      ready: {
+        display: null,
+        fn: () =>
+          sdk.healthCheck.checkWebUrl(effects, 'http://127.0.0.1:6333/readyz', {
+            timeout: 5_000,
+            errorMessage: i18n('Qdrant is not ready'),
+            successMessage: i18n('Qdrant is ready'),
+          }),
+      },
+      requires: [],
+    })
+    .addDaemon('nomad', {
+      subcontainer: nomadSub,
+      exec: {
+        command: sdk.useEntrypoint(),
+        env: {
+          NOMAD_RUNTIME: 'startos',
+          NODE_ENV: 'production',
+          HOST: '0.0.0.0',
+          PORT: String(uiPort),
+          APP_KEY: store.appKey,
+          DB_HOST: '127.0.0.1',
+          DB_PORT: '3306',
+          DB_DATABASE: 'nomad',
+          DB_NAME: 'nomad',
+          DB_USER: 'nomad_user',
+          DB_PASSWORD: store.mysqlPassword,
+          DB_SSL: 'false',
+          REDIS_HOST: '127.0.0.1',
+          REDIS_PORT: '6379',
+          NOMAD_STORAGE_PATH: '/app/storage',
+          URL: `http://127.0.0.1:${uiPort}`,
+          LOG_LEVEL: 'info',
+          DISABLE_COMPRESSION: 'false',
+        },
+      },
+      ready: {
+        display: i18n('Web Interface'),
+        gracePeriod: 5 * 60 * 1000,
+        fn: () =>
+          sdk.healthCheck.runHealthScript(
+            [
+              'curl',
+              '--fail',
+              '--silent',
+              '--show-error',
+              '--max-time',
+              '5',
+              `http://127.0.0.1:${uiPort}/api/health`,
+            ],
+            nomadSub,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('The web interface is not ready'),
+              message: () => i18n('The web interface is ready'),
+            },
+          ),
+      },
+      requires: ['mysql', 'redis'],
+    })
 })
