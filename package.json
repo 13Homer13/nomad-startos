@@ -1,5 +1,5 @@
 {
-  "name": "hello-world-startos",
+  "name": "nomad-startos",
   "dependencies": {
     "@start9labs/start-sdk": "3.0.3"
   },

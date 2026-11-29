@@ -35,3 +35,7 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - `docker build -t nomad-test . && docker run --rm -e NOMAD_RUNTIME=startos --entrypoint sysbench nomad-test --version` — expect the sysbench version line.
 - `cd upstream/admin && npm ci && npm run typecheck` — on the patched tree, expect no errors from the disk provider, the StartOS GPU branches or the local sysbench path.
 - On a running box with `NOMAD_RUNTIME=startos`: Settings → System shows the disk from `/app/storage/nomad-disk-info.json` (file refreshed every 2 min), shows "GPU is handled by the Ollama package" instead of the passthrough banner, and a System Benchmark completes with local sysbench numbers and leaves no `/app/storage/.nomad-benchmark` behind.
+
+## Step 06 — manifest, volumes, secrets
+
+- `npm ci && npm run check && make x86` — expect an `.s9pk`; it may not start yet. Check that the manifest lists all 8 images, `main`/`content`/`db`/`startos` volumes and an Apache-2.0 license.

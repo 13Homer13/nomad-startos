@@ -36,3 +36,11 @@
 - Verified: `git apply --check` passes 0001 → 0004 in order on a clean v1.35.2 copy; every remaining `docker.` use in the touched paths is behind `isStartosRuntime()`; benchmark command arrays unchanged, only the runner swaps.
 - Handed over: BUILD-TODO.md — apply-check, `docker build` + `sysbench --version`, typecheck, box checks (disk file refresh, GPU notice, system benchmark).
 - Blocked: none. `getServiceURL(OLLAMA)` stays `null` until step 11, so AI/full benchmarks have no AI channel yet.
+
+## Step 06 — manifest, volumes, secrets — done
+- Changed: `startos/manifest/index.ts` + `i18n.ts` (id/license/repos/5 descriptions/4 volumes/8 images), `startos/fileModels/store.json.ts` (new), `startos/init/generateSecrets.ts` (new) registered in `init/index.ts`, `LICENSE` → `upstream/LICENSE`, `icon.svg` → the upstream NOMAD mark, `package.json`/lock name → `nomad-startos`, `backups.ts` backs up `main` + `startos` so the store survives restore.
+- Decisions: added the guide's 4th `startos` volume for `store.json` instead of the step's 3 — credentials stay out of `/app/storage`, which the app can read. The SDK (3.0.3) has no install-alert manifest field, so the disk/backup warning lives in `description.long` in all 5 locales. `packageRepo` is a placeholder (`13Homer13/nomad-startos`) until the repo gets a remote. Image ids match the daemon ids to be used in steps 07–08. `generateSecrets` reads the store with `.const()` and fills `appKey` (64 chars) and both DB passwords (32 chars) whenever empty, never `uiPassword`.
+- Arch check (registry API, no Docker): `mysql:8.0` amd64+arm64; `redis:7-alpine` amd64+arm64; `qdrant/qdrant:v1.16` amd64+arm64; `ghcr.io/kiwix/kiwix-serve:3.8.1` amd64+arm64; `learningequality/kolibri:0.19.4` amd64+arm64; `dullage/flatnotes:v5.5.4` amd64+arm64; `ghcr.io/gchq/cyberchef:10.24.0` amd64+arm64. Both target arches everywhere; no drop needed.
+- Verified: manifest read back against the 00-main table; every description within the short/long limits; `sdk.volumes.startos` type is derived from the declared volumes, so the store path is compile-checked. No `node_modules`, so `npx tsc --noEmit` was not run.
+- Handed over: BUILD-TODO.md — `npm ci && npm run check && make x86`.
+- Blocked: none.
