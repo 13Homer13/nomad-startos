@@ -88,3 +88,8 @@
 - Verified: README headings are the required set in order and every claim matches `main.ts`, `interfaces.ts`, `backups.ts` and the patch list; ports/volumes in the README match the code; no image tags or upstream version in either doc.
 - Handed over: BUILD-TODO.md — both-arch build, backup/restore check.
 - Blocked: none.
+
+## Step 13 — final test plan — handed over
+- Changed: `TEST-PLAN.md` merging every open `BUILD-TODO.md` item in one ordered run, with exact commands/paths and expected results.
+- Handed over: the whole plan; results go under `## Step 13 results` in this file, then `REPORT.md` is written next session.
+- Blocked: waiting on device results.
