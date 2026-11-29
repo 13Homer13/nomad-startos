@@ -10,15 +10,166 @@ index f3f09af..98f6902 100644
    ],
  
    /*
+diff --git a/admin/app/controllers/system_controller.ts b/admin/app/controllers/system_controller.ts
+index ff15e74..fb179ec 100644
+--- a/admin/app/controllers/system_controller.ts
++++ b/admin/app/controllers/system_controller.ts
+@@ -1,5 +1,6 @@
+ import { DockerService } from '#services/docker_service';
+ import { SystemService } from '#services/system_service'
++import { isStartosRuntime } from '#services/startos_service_backend'
+ import { SystemUpdateService } from '#services/system_update_service'
+ import { ContainerRegistryService } from '#services/container_registry_service'
+ import { AutoUpdateService } from '#services/auto_update_service'
+@@ -274,14 +275,15 @@ export default class SystemController {
+ 
+     private async getHostArch(): Promise<string> {
+         try {
+-            const info = await this.dockerService.docker.info()
+-            const arch = info.Architecture || ''
++            const info = isStartosRuntime() ? null : await this.dockerService.docker.info()
++            const arch = info?.Architecture || process.arch
+             const archMap: Record<string, string> = {
+                 x86_64: 'amd64',
+                 aarch64: 'arm64',
+                 armv7l: 'arm',
+                 amd64: 'amd64',
+                 arm64: 'arm64',
++                x64: 'amd64',
+             }
+             return archMap[arch] || arch.toLowerCase()
+         } catch {
+diff --git a/admin/app/services/benchmark_service.ts b/admin/app/services/benchmark_service.ts
+index a2d4e23..76fc1c5 100644
+--- a/admin/app/services/benchmark_service.ts
++++ b/admin/app/services/benchmark_service.ts
+@@ -32,14 +32,21 @@ import KVStore from '#models/kv_store'
+ import { normalizeArchitecture, deriveOsName } from '../utils/platform_metadata.js'
+ import { isUnresolvedGpuModel } from '../utils/gpu_model.js'
+ import { getFreeBytes } from '../utils/image_disk_preflight.js'
+-import { readFile } from 'node:fs/promises'
++import { readFile, mkdir, rm } from 'node:fs/promises'
++import { execFile } from 'node:child_process'
++import { promisify } from 'node:util'
++import path from 'node:path'
+ import { randomUUID, createHmac } from 'node:crypto'
+ import { DockerService } from './docker_service.js'
+ import { SERVICE_NAMES } from '../../constants/service_names.js'
+ import { BROADCAST_CHANNELS } from '../../constants/broadcast.js'
+ import { BenchmarkTelemetrySampler } from './benchmark_telemetry.js'
++import { isStartosRuntime, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
+ import Dockerode from 'dockerode'
+ 
++const execFileAsync = promisify(execFile)
++const STARTOS_BENCHMARK_DIR = path.join(STARTOS_STORAGE_ROOT, '.nomad-benchmark')
++
+ // HMAC secret for signing submissions to the benchmark repository
+ // This provides basic protection against casual API abuse.
+ // Note: Since NOMAD is open source, a determined attacker could extract this.
+@@ -892,6 +899,7 @@ export class BenchmarkService {
+    * unparseable output) and must never affect the scored benchmark numbers.
+    */
+   private async _probeGpuStats(): Promise<NonNullable<BenchmarkTelemetry['gpu']> | null> {
++    if (isStartosRuntime()) return null
+     try {
+       const containers = await this.dockerService.docker.listContainers({ all: false })
+       const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
+@@ -1357,6 +1365,8 @@ export class BenchmarkService {
+    * Ensure sysbench Docker image is available
+    */
+   private async _ensureSysbenchImage(): Promise<void> {
++    // sysbench is installed in this image under StartOS; there is nothing to pull.
++    if (isStartosRuntime()) return
+     try {
+       await this.dockerService.docker.getImage(SYSBENCH_IMAGE).inspect()
+     } catch {
+@@ -1385,6 +1395,9 @@ export class BenchmarkService {
+    * so a benchmark never fails over provenance metadata.
+    */
+   private async _resolveSysbenchDigest(): Promise<string> {
++    // The locally installed sysbench is the same 1.0.20+ds-5 build as the
++    // pinned image; there is no image to inspect, so report the pinned digest.
++    if (isStartosRuntime()) return SYSBENCH_DIGEST
+     try {
+       const info = await this.dockerService.docker.getImage(SYSBENCH_IMAGE).inspect()
+       const repoDigest = (info?.RepoDigests ?? []).find((d: string) => d.includes('@sha256:'))
+@@ -1550,9 +1563,11 @@ export class BenchmarkService {
+   }
+ 
+   /**
+-   * Run a sysbench command in a Docker container
++   * Run a sysbench command in a Docker container, or locally under StartOS
+    */
+   private async _runSysbenchCommand(cmd: string[]): Promise<string> {
++    if (isStartosRuntime()) return this._runLocalSysbenchCommand(cmd)
++
+     let container: Dockerode.Container | null = null
+     try {
+       // Create container with TTY to avoid multiplexed output
+@@ -1606,6 +1621,30 @@ export class BenchmarkService {
+     }
+   }
+ 
++  /**
++   * Run the same sysbench command as a child process of this daemon.
++   *
++   * The container path ran in the sysbench image's writable layer, so the fileio
++   * tests get a dedicated scratch directory on the main volume instead; it is
++   * removed after every run, success or failure.
++   */
++  private async _runLocalSysbenchCommand(cmd: string[]): Promise<string> {
++    await mkdir(STARTOS_BENCHMARK_DIR, { recursive: true })
++    try {
++      const [file, ...args] = cmd
++      const { stdout } = await execFileAsync(file, args, {
++        cwd: STARTOS_BENCHMARK_DIR,
++        maxBuffer: 16 * 1024 * 1024,
++      })
++      return stdout.toString().replace(/[\x00-\x08]/g, '').trim()
++    } catch (error: any) {
++      logger.error(`Local sysbench command failed: ${error.message}`)
++      throw new Error(`Sysbench command failed: ${error.message}`)
++    } finally {
++      await rm(STARTOS_BENCHMARK_DIR, { recursive: true, force: true }).catch(() => {})
++    }
++  }
++
+   /**
+    * Like _runSysbenchCommand but attaches to the container's output stream and
+    * invokes onLine for every complete line as it arrives, so interim
+@@ -1619,6 +1658,8 @@ export class BenchmarkService {
+     cmd: string[],
+     onLine: (line: string) => void
+   ): Promise<string> {
++    if (isStartosRuntime()) return this._runLocalSysbenchCommand(cmd)
++
+     let container: Dockerode.Container | null = null
+     try {
+       container = await this.dockerService.docker.createContainer({
+diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
+index 467b3e5..5317e64 100644
+--- a/admin/app/services/docker_service.ts
++++ b/admin/app/services/docker_service.ts
+@@ -1505,6 +1505,10 @@ export class DockerService {
+    * Fallback: lspci for host-based installs.
+    */
+   private async _detectGPUType(): Promise<{ type: 'nvidia' | 'amd' | 'none'; toolkitMissing?: boolean }> {
++    // GPU acceleration is configured by the StartOS Ollama package, not by the
++    // containers NOMAD used to create.
++    if (isStartosRuntime()) return { type: 'none' }
++
+     try {
+       // Primary: Check Docker daemon for nvidia runtime (works from inside containers)
+       try {
 diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
-index 4490410..f1342d8 100644
+index 4490410..343c256 100644
 --- a/admin/app/services/system_service.ts
 +++ b/admin/app/services/system_service.ts
 @@ -38,6 +38,7 @@ import { invalidateAssistantNameCache } from '../../config/inertia.js'
  import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
  import { invalidateResponseStyleCache } from '../utils/response_style.js'
  import { KiwixLibraryService } from '#services/kiwix_library_service'
-+import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend.js'
++import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
  
  @inject()
  export class SystemService {
@@ -37,7 +188,32 @@ index 4490410..f1342d8 100644
    async checkServiceInstalled(serviceName: string): Promise<boolean> {
      const services = await this.getServices({ installedOnly: true })
      return services.some((service) => service.service_name === serviceName)
-@@ -404,7 +413,7 @@ export class SystemService {
+@@ -122,6 +131,7 @@ export class SystemService {
+    * health check keys on.
+    */
+   private async _findRunningOllamaContainer() {
++    if (isStartosRuntime()) return null
+     const containers = await this.dockerService.docker.listContainers({ all: false })
+     const summary = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
+     if (!summary) return null
+@@ -160,6 +170,7 @@ export class SystemService {
+     | 'BAD_RESPONSE'
+     | 'UNKNOWN_ERROR'
+   > {
++    if (isStartosRuntime()) return 'OLLAMA_NOT_FOUND'
+     try {
+       const containers = await this.dockerService.docker.listContainers({ all: false })
+       const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
+@@ -238,7 +249,7 @@ export class SystemService {
+     try {
+       // If a remote Ollama URL is configured, use it directly without requiring a local container
+       const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
+-      if (!remoteOllamaUrl) {
++      if (!remoteOllamaUrl && !isStartosRuntime()) {
+         const containers = await this.dockerService.docker.listContainers({ all: false })
+         const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
+         if (!ollamaContainer) {
+@@ -404,7 +415,7 @@ export class SystemService {
  
        try {
          const diskInfoRawString = await getFile(
@@ -46,23 +222,137 @@ index 4490410..f1342d8 100644
            'string'
          )
  
+@@ -419,6 +430,29 @@ export class SystemService {
+         logger.error('Error reading disk info file:', error)
+       }
+ 
++      // Under StartOS there is no Docker API and no nomad_ollama container: the
++      // Ollama package owns GPU detection and passthrough. Skip the Docker probes
++      // entirely and report a neutral status, flagged so the UI can say so.
++      if (isStartosRuntime()) {
++        return {
++          cpu,
++          mem,
++          os,
++          disk,
++          currentLoad,
++          fsSize,
++          uptime,
++          graphics,
++          gpuHealth: {
++            status: 'ok',
++            hasNvidiaRuntime: false,
++            hasRocmRuntime: false,
++            ollamaGpuAccessible: false,
++            managedByStartos: true,
++          },
++        }
++      }
++
+       // GPU health tracking — detect when host has a GPU runtime but Ollama can't access it.
+       // Primary probe: parse Ollama's "inference compute" startup log line for both NVIDIA
+       // and AMD. Secondary probe (NVIDIA only): nvidia-smi exec, retained as a fallback for
+@@ -800,10 +834,12 @@ export class SystemService {
+     // auto-update trilogy. All best-effort so a single failure never blanks the
+     // whole bundle.
+     const [dockerVersion, hostStorageRoot, kiwixBookCount, gpuType] = await Promise.all([
+-      this.dockerService.docker
+-        .version()
+-        .then((v: any) => v?.Version ?? null)
+-        .catch(() => null),
++      isStartosRuntime()
++        ? Promise.resolve(null)
++        : this.dockerService.docker
++            .version()
++            .then((v: any) => v?.Version ?? null)
++            .catch(() => null),
+       this.dockerService.getHostStorageRoot().catch(() => null),
+       new KiwixLibraryService().getBookCount().catch(() => null),
+       KVStore.getValue('gpu.type').catch(() => null),
+@@ -1146,6 +1182,7 @@ export class SystemService {
+    */
+   async getNextSuggestedCustomPort(): Promise<number> {
+     const CUSTOM_PORT_START = 8600
++    if (isStartosRuntime()) return CUSTOM_PORT_START
+     const occupied = new Set<number>()
+ 
+     try {
+diff --git a/admin/inertia/pages/settings/models.tsx b/admin/inertia/pages/settings/models.tsx
+index e9681df..f77c8b8 100644
+--- a/admin/inertia/pages/settings/models.tsx
++++ b/admin/inertia/pages/settings/models.tsx
+@@ -290,6 +290,15 @@ export default function ModelsPage(props: {
+               className="!mt-6"
+             />
+           )}
++          {isInstalled && systemInfo?.gpuHealth?.managedByStartos && (
++            <Alert
++              title="GPU is handled by the Ollama package"
++              message="Install the Ollama package to use a GPU. Its package owns GPU detection and passthrough, so there is nothing to reinstall or override here."
++              type="info"
++              variant="bordered"
++              className="!mt-6"
++            />
++          )}
+           {isInstalled && (
+             <GpuPassthroughAlert
+               gpuHealth={systemInfo?.gpuHealth}
+diff --git a/admin/inertia/pages/settings/system.tsx b/admin/inertia/pages/settings/system.tsx
+index b7a48a3..0942a36 100644
+--- a/admin/inertia/pages/settings/system.tsx
++++ b/admin/inertia/pages/settings/system.tsx
+@@ -140,7 +140,17 @@ export default function SettingsPage(props: {
+                   },
+                 ]}
+               />
+-              {info?.gpuHealth?.status === 'unsupported' && (
++              {info?.gpuHealth?.managedByStartos && (
++                <div className="lg:col-span-2">
++                  <Alert
++                    type="info"
++                    title="GPU is handled by the Ollama package"
++                    message="Install the Ollama package to use a GPU. Its package owns GPU detection and passthrough, so there are no NOMAD GPU settings to configure."
++                    variant="bordered"
++                  />
++                </div>
++              )}
++              {!info?.gpuHealth?.managedByStartos && info?.gpuHealth?.status === 'unsupported' && (
+                 <div className="lg:col-span-2">
+                   <Alert
+                     type="info"
+@@ -152,7 +162,7 @@ export default function SettingsPage(props: {
+                   />
+                 </div>
+               )}
+-              {info?.gpuHealth?.status === 'passthrough_failed' && (
++              {!info?.gpuHealth?.managedByStartos && info?.gpuHealth?.status === 'passthrough_failed' && (
+                 <div className="lg:col-span-2">
+                   <GpuPassthroughAlert gpuHealth={info.gpuHealth} assistantName="AI Assistant" />
+                 </div>
 diff --git a/admin/providers/startos_disk_info_provider.ts b/admin/providers/startos_disk_info_provider.ts
 new file mode 100644
-index 0000000..9542fc9
+index 0000000..29b5eab
 --- /dev/null
 +++ b/admin/providers/startos_disk_info_provider.ts
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,86 @@
 +import logger from '@adonisjs/core/services/logger'
 +import type { ApplicationService } from '@adonisjs/core/types'
 +import { execFile } from 'node:child_process'
 +import { mkdir, writeFile } from 'node:fs/promises'
 +import path from 'node:path'
 +import { promisify } from 'node:util'
-+import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend.js'
++import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
 +
 +const execFileAsync = promisify(execFile)
 +const DISK_INFO_FILE = 'nomad-disk-info.json'
 +const DISK_INFO_INTERVAL_MS = 120_000
++// The main volume plus the content volume's mount points. A path that is not
++// mounted yet is skipped; the next tick picks it up.
++const DISK_PATHS = [
++  STARTOS_STORAGE_ROOT,
++  path.join(STARTOS_STORAGE_ROOT, 'zim'),
++  path.join(STARTOS_STORAGE_ROOT, 'maps'),
++]
 +
 +export default class StartosDiskInfoProvider {
 +  private timer: ReturnType<typeof setInterval> | null = null
@@ -89,22 +379,40 @@ index 0000000..9542fc9
 +  }
 +
 +  private async writeDiskInfo() {
-+    const { stdout } = await execFileAsync('df', ['-P', '-B1', STARTOS_STORAGE_ROOT])
-+    const lines = stdout.split(/\r?\n/).filter((line) => line.trim())
++    const fsSize: {
++      fs: string
++      size: number
++      used: number
++      available: number
++      use: number
++      mount: string
++    }[] = []
++    const seen = new Set<string>()
 +
-+    const fsSize = lines.slice(1).map((line) => {
-+      const parts = line.split(/\s+/)
-+      if (parts.length < 6) return null
++    for (const target of DISK_PATHS) {
++      const result = await execFileAsync('df', ['-P', '-B1', target]).catch(() => null)
++      if (!result) continue
 +
-+      return {
-+        fs: parts[0],
-+        size: Number(parts[1]),
-+        used: Number(parts[2]),
-+        available: Number(parts[3]),
-+        use: parseInt(parts[4].replace('%', ''), 10),
-+        mount: parts.slice(5).join(' '),
++      const lines = result.stdout.toString().split(/\r?\n/).filter((line) => line.trim())
++      for (const line of lines.slice(1)) {
++        const parts = line.split(/\s+/)
++        if (parts.length < 6) continue
++
++        const mount = parts.slice(5).join(' ')
++        const key = `${parts[0]}:${mount}`
++        if (seen.has(key)) continue
++        seen.add(key)
++
++        fsSize.push({
++          fs: parts[0],
++          size: Number(parts[1]),
++          used: Number(parts[2]),
++          available: Number(parts[3]),
++          use: parseInt(parts[4].replace('%', ''), 10),
++          mount,
++        })
 +      }
-+    }).filter((entry): entry is NonNullable<typeof entry> => entry !== null)
++    }
 +
 +    await mkdir(STARTOS_STORAGE_ROOT, { recursive: true })
 +    await writeFile(
@@ -114,3 +422,19 @@ index 0000000..9542fc9
 +  }
 +}
 \ No newline at end of file
+diff --git a/admin/types/system.ts b/admin/types/system.ts
+index dff6a5b..3483e76 100644
+--- a/admin/types/system.ts
++++ b/admin/types/system.ts
+@@ -22,6 +22,11 @@ export type GpuHealthStatus = {
+   currentHsaOverride?: string
+   /** Override the gfx mapping recommends for amdGfxTarget, if it knows one. */
+   suggestedHsaOverride?: string
++  /**
++   * True under the StartOS runtime: GPU detection and passthrough belong to the
++   * Ollama package, so the Docker-based banners are suppressed.
++   */
++  managedByStartos?: boolean
+ }
+ 
+ export type SystemInformationResponse = {

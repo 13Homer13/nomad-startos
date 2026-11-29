@@ -25,3 +25,13 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - `docker build .` — expect success with all three patches applied.
 - `cd upstream/admin && npm ci && npm run typecheck` — on the patched tree, expect no errors from the gated routes or the `useManagedByStartos` hook.
 - On a running box with `NOMAD_RUNTIME=startos`: Settings → Apps lists the bundled apps with only an Open action, the Supply Depot nav entry is gone, Settings → Check for Updates shows only the content-update sections, and no update job runs overnight.
+
+## Step 05 — disk info / GPU / benchmark patch
+
+- `git -C upstream apply --check ../patches/0001-startos-service-backend.patch`
+- `git -C upstream apply --check ../patches/0002-startos-providers-seeder.patch`
+- `git -C upstream apply --check ../patches/0003-startos-remove-depot-updates.patch`
+- `git -C upstream apply --check ../patches/0004-startos-disk-gpu-benchmark.patch` — expect clean apply in order on `v1.35.2`.
+- `docker build -t nomad-test . && docker run --rm -e NOMAD_RUNTIME=startos --entrypoint sysbench nomad-test --version` — expect the sysbench version line.
+- `cd upstream/admin && npm ci && npm run typecheck` — on the patched tree, expect no errors from the disk provider, the StartOS GPU branches or the local sysbench path.
+- On a running box with `NOMAD_RUNTIME=startos`: Settings → System shows the disk from `/app/storage/nomad-disk-info.json` (file refreshed every 2 min), shows "GPU is handled by the Ollama package" instead of the passthrough banner, and a System Benchmark completes with local sysbench numbers and leaves no `/app/storage/.nomad-benchmark` behind.
