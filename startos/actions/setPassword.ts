@@ -8,7 +8,9 @@ export const setPassword = sdk.Action.withoutInput(
   'set-password',
 
   async ({ effects }) => {
-    const alreadySet = !!(await storeJson.read(s => s.uiPassword).const(effects))
+    const alreadySet = !!(await storeJson
+      .read((s) => s.uiPassword)
+      .const(effects))
     return {
       name: alreadySet
         ? i18n('Reset Web UI Password')
@@ -51,6 +53,7 @@ export const setPassword = sdk.Action.withoutInput(
             masked: false,
             copyable: true,
             qr: false,
+            launchable: false,
           },
           {
             type: 'single',
@@ -60,6 +63,7 @@ export const setPassword = sdk.Action.withoutInput(
             masked: true,
             copyable: true,
             qr: false,
+            launchable: false,
           },
         ],
       },

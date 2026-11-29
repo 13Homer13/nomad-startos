@@ -12,7 +12,17 @@ const ollama = sdk.Dependency.optional('ollama', {
   versionRange: '>=0.31.2:2',
   kind: 'running',
   healthChecks: ['primary'],
-  enabled: async () => !!process.env.NOMAD_OLLAMA_URL,
+  // Active while the Ollama package is installed. Ids come from
+  // ollama-startos/startos/utils.ts; keep them equal to main.ts.
+  enabled: async ({ effects }) =>
+    !!(await sdk.host
+      .getBridgeAddress(effects, {
+        packageId: 'ollama',
+        hostId: 'api-multi',
+        internalPort: 11434,
+        ssl: false,
+      })
+      .const()),
 })
 
 export const dependencies = sdk.Dependencies.of().addDependency(ollama)

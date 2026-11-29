@@ -12,7 +12,7 @@ export const current = VersionInfo.of({
     pl_PL:
       'Pierwszy pakiet Project NOMAD dla StartOS. StartOS sam uruchamia każdy komponent, bez gniazda Dockera: Centrum Dowodzenia, Kiwix, Kolibri, FlatNotes, CyberChef, Qdrant, MySQL i Redis są demonami tego jednego pakietu. Supply Depot zostaje usunięty, Ollama jest opcjonalną zależnością, a każdy interfejs jest za bramką basic auth. Pobrane treści nie są objęte kopią zapasową.',
     fr_FR:
-      "Premier paquet StartOS de Project NOMAD. StartOS exécute chaque composant lui-même, sans socket Docker : le centre de commande, Kiwix, Kolibri, FlatNotes, CyberChef, Qdrant, MySQL et Redis sont des démons de ce paquet unique. Le Supply Depot est retiré, Ollama est une dépendance optionnelle et chaque interface est derrière une authentification basique. Les contenus téléchargés ne sont pas sauvegardés.",
+      'Premier paquet StartOS de Project NOMAD. StartOS exécute chaque composant lui-même, sans socket Docker : le centre de commande, Kiwix, Kolibri, FlatNotes, CyberChef, Qdrant, MySQL et Redis sont des démons de ce paquet unique. Le Supply Depot est retiré, Ollama est une dépendance optionnelle et chaque interface est derrière une authentification basique. Les contenus téléchargés ne sont pas sauvegardés.',
   },
   migrations: {
     up: async ({ effects }) => {},

@@ -10,7 +10,7 @@ export const { createBackup, restoreInit } = sdk.setupBackups(
       database: 'nomad',
       user: 'nomad_user',
       password: async () =>
-        (await storeJson.read(s => s.mysqlPassword).once()) ?? '',
+        (await storeJson.read((s) => s.mysqlPassword).once()) ?? '',
       engine: 'mysql',
     })
       .addVolume('main')

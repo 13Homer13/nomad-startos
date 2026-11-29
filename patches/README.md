@@ -9,3 +9,16 @@ never edited or forked.
 - Applied in numeric order by the `patched` stage of the root `Dockerfile`, with
   `git apply` against the repo root, before the build stages run.
 - Patched behavior is gated on `NOMAD_RUNTIME=startos` so upstream behavior is untouched.
+
+## Retirement conditions
+
+| Patch | Drop it when |
+| ----- | ------------ |
+| 0001 | Never: the Docker-free backend is the whole point of the StartOS runtime. |
+| 0002 | Upstream can skip its boot-time Docker fixers and seed a fixed app list without Docker. |
+| 0003 | Upstream makes the Supply Depot, Dozzle and self-update jobs optional. |
+| 0004 | Upstream can read disk info and run the benchmark without Docker. |
+| 0006 | Upstream builds app links from a configurable address list. |
+| 0007 | Upstream accepts an externally supplied Ollama URL that outranks the saved remote URL. |
+
+`0005` was removed: it only relaxed a session-cookie flag, and no session middleware is enabled upstream.

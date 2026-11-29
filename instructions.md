@@ -7,7 +7,7 @@
 
 ## What you get on StartOS
 
-Six addresses: the **Command Center** (the dashboard that ties everything together), the **Information Library**, the **Education Platform** with its interactive exercises, **Notes**, and **Data Tools**. Settings, notes, course progress and the AI knowledge base survive a backup.
+Five addresses: the **Command Center** (the dashboard that ties everything together), the **Information Library**, the **Education Platform** with its interactive exercises, **Notes**, and **Data Tools**. Settings, notes, course progress and the AI knowledge base survive a backup.
 
 ## Getting set up
 
@@ -31,7 +31,7 @@ Khan Academy courses with progress tracking. Interactive exercises load inside t
 
 ### Notes and Data Tools
 
-Notes is a local Markdown notebook; Data Tools is CyberChef for encoding, encrypting and analysing data. Both are yours alone on this server.
+Notes is a local Markdown notebook; Data Tools is CyberChef for encoding, encrypting and analysing data. Both sit behind the same web password as every other address.
 
 ### AI Assistant
 
