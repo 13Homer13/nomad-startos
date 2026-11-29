@@ -51,3 +51,10 @@
 - Verified: reviewed every line of `entrypoint.sh` and the compose env block against `main.ts` — Redis wait, migrations and seed run from the entrypoint, and no Docker hostname (`mysql`, `redis`, `host.docker.internal`) is used; requires and mounts match 00-main. Hand-checked `useEntrypoint`, `runHealthScript`, `checkWebUrl` and `Mounts.of()` against the SDK source. No `node_modules`, so `npx tsc --noEmit` was not run.
 - Handed over: BUILD-TODO.md — `make x86 && make install`, log check, docker-socket grep.
 - Blocked: none.
+
+## Step 08 — app daemons: Kiwix, Kolibri, FlatNotes, CyberChef — done
+- Changed: `startos/main.ts` — `kiwix-library` oneshot (writes an empty valid `kiwix-library.xml` when missing), 4 daemons with ready checks; `assets/cyberchef.conf` (nginx `listen 8100`, `/usr/share/nginx/html`); `utils.ts` ports; i18n keys 11–22.
+- Decisions: ports 8090/8310/8311/8200/8100 (none collides with 8080/3306/6379/6333/6334). Kiwix gets `PORT` plus `--port` because its `start.sh` builds the command from both. Kolibri's names verified from the image config (`KOLIBRI_HTTP_PORT`, `KOLIBRI_ZIP_CONTENT_PORT`); FlatNotes' from its config (`FLATNOTES_PORT`, plus `FLATNOTES_AUTH_TYPE=none`). CyberChef's conf replaces `/etc/nginx/conf.d/default.conf` entirely, so it does not depend on the image's default port. Internal images keep `display: null` where the app name adds nothing — each app still gets a users-facing display and HTTP ready check.
+- Verified: ports unique by script; mounts match 00-main (`content/zim`, `main/kolibri-gen2`, `main/flatnotes`); images' entrypoints/CMD and port env names read from their registry configs; the library XML is the same empty shape `KiwixLibraryService._buildXml([])` produces. `npx tsc --noEmit` not run (no `node_modules`).
+- Handed over: BUILD-TODO.md — `make x86 && make install`, all-green/4-apps checks, ZIM download + `curl 127.0.0.1:8090`.
+- Blocked: none.

@@ -45,3 +45,10 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - `make x86 && make install`
 - Expect the service to reach "running", and the logs to show the migrations and the seed finished.
 - `start-cli package logs project-nomad | grep -E "docker.sock|ENOENT /var/run|managed by StartOS|dockerode"` — expect no matches. If any appear, stop and record them.
+
+## Step 08 — app daemons
+
+- `make x86 && make install`
+- Expect all 8 daemons green on the device.
+- The Command Center dashboard lists exactly Kiwix, Kolibri, FlatNotes and CyberChef as running (plus AI as unavailable).
+- In the Command Center, download `wikipedia_en_100_mini` and confirm that `curl 127.0.0.1:8090` inside the container lists it without a restart.
