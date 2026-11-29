@@ -1,17 +1,20 @@
 # Updating the upstream version
 
-This package wraps Start9 Labs' own [hello-world](https://github.com/Start9Labs/hello-world) source, which we build and publish ourselves as `ghcr.io/start9labs/hello-world`. "Upstream" here means that source repo, not the image namespace.
+The Command Center is built from the `upstream/` submodule (Crosstalk-Solutions/project-nomad) with `patches/*.patch` applied; every other image is a pinned upstream image.
 
 ## Determining the upstream version
 
-- **hello-world** ([Start9Labs/hello-world](https://github.com/Start9Labs/hello-world)) — fetch the latest release tag:
+```sh
+gh release view -R Crosstalk-Solutions/project-nomad --json tagName -q .tagName
+```
 
-  ```sh
-  gh release view -R Start9Labs/hello-world --json tagName -q .tagName
-  ```
-
-  The current pin lives in `startos/manifest/index.ts` at `images['hello-world'].source.dockerTag` (the version after the `:` in `ghcr.io/start9labs/hello-world:<version>`).
+The current pin is the submodule commit (`git -C upstream describe --tags`).
 
 ## Applying the bump
 
-- Bump `dockerTag` in `startos/manifest/index.ts` to `ghcr.io/start9labs/hello-world:<new version>` (drop the leading `v` from the release tag).
+1. Move the submodule: `git -C upstream fetch --tags && git -C upstream checkout <tag>`.
+2. Re-apply `patches/*.patch` in numeric order to a clean copy (`git archive` of the submodule) and fix any that no longer apply. Regenerate a patch rather than hand-editing it.
+3. Compare upstream's seeder and compose image pins (`admin/database/seeders/service_seeder.ts`) with `images` in `startos/manifest/index.ts`, and keep them equal.
+4. Re-check the ports in `startos/utils.ts` against `STARTOS_SERVICE_PORTS` in patch 0001 and the seeder `ui_location`s.
+5. If upstream bumped `PMTILES_VERSION`, regenerate the per-arch SHA256s in the `Dockerfile`.
+6. Set the version in `startos/versions/current.ts` and the `VERSION` build arg in `startos/manifest/index.ts` to the new tag.

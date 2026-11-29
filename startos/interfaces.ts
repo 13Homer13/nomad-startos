@@ -12,7 +12,7 @@ import {
 } from './utils'
 
 export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
-  const password = await storeJson.read(s => s.uiPassword).const(effects)
+  const password = await storeJson.read((s) => s.uiPassword).const(effects)
   const auth = password
     ? {
         type: 'basic' as const,
@@ -21,7 +21,10 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
       }
     : null
 
-  const receipts = []
+  type Origin = Awaited<
+    ReturnType<ReturnType<typeof sdk.MultiHost.of>['bindPort']>
+  >
+  const receipts: Awaited<ReturnType<Origin['export']>>[] = []
   const bind = async (
     hostId: string,
     internalPort: number,
@@ -32,7 +35,8 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
       {
         protocol: 'http',
         preferredExternalPort: internalPort,
-        addSsl: { preferredExternalPort: internalPort, auth },
+        addSsl: { preferredExternalPort: internalPort },
+        proxy: auth ? { auth } : null,
       },
     )
     receipts.push(await origin.export([iface]))

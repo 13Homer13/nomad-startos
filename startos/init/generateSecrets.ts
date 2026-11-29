@@ -2,7 +2,7 @@ import { utils } from '@start9labs/start-sdk'
 import { storeJson } from '../fileModels/store.json'
 import { sdk } from '../sdk'
 
-export const generateSecrets = sdk.setupOnInit(async effects => {
+export const generateSecrets = sdk.setupOnInit(async (effects) => {
   const store = await storeJson.read().const(effects)
 
   const patch: {

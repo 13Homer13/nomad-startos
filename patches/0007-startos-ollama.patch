@@ -39,6 +39,38 @@ index 5317e64..f1afe63 100644
          const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
          if (remoteUrl) return remoteUrl
        }
+diff --git a/admin/app/services/ollama_service.ts b/admin/app/services/ollama_service.ts
+index 54f8e9d..1c0c8fa 100644
+--- a/admin/app/services/ollama_service.ts
++++ b/admin/app/services/ollama_service.ts
+@@ -226,7 +226,10 @@ export class OllamaService {
+     if (!this.initPromise) {
+       this.initPromise = (async () => {
+         // Check KVStore for a custom base URL (remote Ollama, LM Studio, llama.cpp, etc.)
+-        const customUrl = (await KVStore.getValue('ai.remoteOllamaUrl')) as string | null
++        // On StartOS the Ollama package's URL outranks a saved remote URL.
++        const customUrl = process.env.NOMAD_OLLAMA_URL
++          ? null
++          : ((await KVStore.getValue('ai.remoteOllamaUrl')) as string | null)
+         if (customUrl && customUrl.trim()) {
+           this.baseUrl = customUrl.trim().replace(/\/$/, '')
+         } else {
+diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
+index 343c256..0f59fd7 100644
+--- a/admin/app/services/system_service.ts
++++ b/admin/app/services/system_service.ts
+@@ -248,7 +248,10 @@ export class SystemService {
+   }> | null> {
+     try {
+       // If a remote Ollama URL is configured, use it directly without requiring a local container
+-      const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++      // On StartOS the Ollama package's URL outranks a saved remote URL.
++      const remoteOllamaUrl = process.env.NOMAD_OLLAMA_URL
++        ? null
++        : await KVStore.getValue('ai.remoteOllamaUrl')
+       if (!remoteOllamaUrl && !isStartosRuntime()) {
+         const containers = await this.dockerService.docker.listContainers({ all: false })
+         const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
 diff --git a/admin/config/inertia.ts b/admin/config/inertia.ts
 index 68bb40e..8be2fcb 100644
 --- a/admin/config/inertia.ts
@@ -73,7 +105,7 @@ index 4ccc64d..ec89a63 100644
 +        installed:
 +          STARTOS_BUNDLED_SERVICES.has(service.service_name) ||
 +          (service.service_name === SERVICE_NAMES.OLLAMA && ollamaAvailable),
-         installation_status: 'idle',
+         installation_status: 'idle' as const,
        }))
  
 @@ -704,7 +708,18 @@ export default class ServiceSeeder extends BaseSeeder {

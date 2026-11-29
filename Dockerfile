@@ -27,6 +27,7 @@ WORKDIR /src
 COPY upstream/ /src/
 COPY patches/ /patches/
 RUN set -eux; \
+    rm -f /src/.git; \
     git init -q /src; \
     for patch in /patches/*.patch; do \
       [ -f "$patch" ] || continue; \

@@ -12,7 +12,7 @@ const dict = {
   'Redis is not ready': 7,
   'Qdrant is ready': 8,
   'Qdrant is not ready': 9,
-  'Missing generated secrets; reinstall the service.': 10,
+  'Missing generated secrets; restart the service.': 10,
 
   'Information Library': 11,
   'The information library is ready': 12,
@@ -20,7 +20,7 @@ const dict = {
   'Education Platform': 14,
   'The education platform is ready': 15,
   'The education platform is not ready': 16,
-  'Notes': 17,
+  Notes: 17,
   'Notes is ready': 18,
   'Notes is not ready': 19,
   'Data Tools': 20,
@@ -44,8 +44,8 @@ const dict = {
   'The current password stops working as soon as this runs. Browsers cache these logins, so open a private window if the old one still seems to work.': 34,
   'Web UI Password Set': 35,
   'Your browser asks for these the next time you open a Project NOMAD interface. Save the password now — it is not shown again.': 36,
-  'Username': 37,
-  'Password': 38,
+  Username: 37,
+  Password: 38,
 
   // watchPassword.ts
   'Set the web UI password before starting Project NOMAD': 39,

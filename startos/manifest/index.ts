@@ -15,7 +15,7 @@ export const manifest = setupManifest({
   volumes: ['main', 'content', 'db', 'startos'],
   images: {
     nomad: {
-      source: { dockerBuild: {} },
+      source: { dockerBuild: { buildArgs: { VERSION: '1.35.2' } } },
       arch,
     },
     mysql: {

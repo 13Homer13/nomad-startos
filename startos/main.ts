@@ -14,16 +14,20 @@ import {
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting Project NOMAD!'))
 
-  const store = await storeJson.read().const(effects)
-  if (!store?.appKey) {
-    throw new Error(i18n('Missing generated secrets; reinstall the service.'))
-  }
-  if (!store.mysqlRootPassword || !store.mysqlPassword) {
-    throw new Error(i18n('Missing generated secrets; reinstall the service.'))
+  // Narrow the read: a change to uiPassword must not restart every daemon.
+  const store = await storeJson
+    .read((s) => ({
+      appKey: s.appKey,
+      mysqlRootPassword: s.mysqlRootPassword,
+      mysqlPassword: s.mysqlPassword,
+    }))
+    .const(effects)
+  if (!store?.appKey || !store.mysqlRootPassword || !store.mysqlPassword) {
+    throw new Error(i18n('Missing generated secrets; restart the service.'))
   }
 
   const url = await sdk.host
-    .getOwn(effects, 'ui-multi', host => {
+    .getOwn(effects, 'ui-multi', (host) => {
       const iface = host?.bindings[uiPort]?.interfaces['ui']
       if (!iface) return ''
       const { addressInfo } = iface
@@ -52,7 +56,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     ['cyberchef-multi', cyberchefPort, 'cyberchef'],
   ] as const) {
     links[String(port)] = await sdk.host
-      .getOwn(effects, hostId, host => {
+      .getOwn(effects, hostId, (host) => {
         const iface = host?.bindings[port]?.interfaces[ifaceId]
         return iface ? iface.addressInfo.nonLocal.format() : []
       })
@@ -170,7 +174,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     .addDaemon('mysql', {
       subcontainer: mysqlSub,
       exec: {
-        command: sdk.useEntrypoint(['--bind-address=127.0.0.1']),
+        command: sdk.useEntrypoint([
+          '--bind-address=127.0.0.1',
+          '--mysqlx=OFF',
+        ]),
         env: {
           MYSQL_ROOT_PASSWORD: store.mysqlRootPassword,
           MYSQL_DATABASE: 'nomad',
@@ -183,13 +190,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
         fn: () =>
           sdk.healthCheck.runHealthScript(
             [
-              'mysqladmin',
-              'ping',
+              'env',
+              `MYSQL_PWD=${store.mysqlPassword}`,
+              'mysql',
               '-h',
               '127.0.0.1',
               '-u',
               'nomad_user',
-              `-p${store.mysqlPassword}`,
+              '-e',
+              'SELECT 1',
             ],
             mysqlSub,
             {
@@ -257,7 +266,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         command: [
           'bash',
           '-c',
-          "mkdir -p /app/storage/zim && [ -f /app/storage/zim/kiwix-library.xml ] || printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<library version=\"20110515\"></library>' > /app/storage/zim/kiwix-library.xml",
+          'mkdir -p /app/storage/zim && [ -f /app/storage/zim/kiwix-library.xml ] || printf \'%s\\n\' \'<?xml version="1.0" encoding="UTF-8"?>\' \'<library version="20110515"></library>\' > /app/storage/zim/kiwix-library.xml',
         ],
       },
       requires: [],
@@ -283,7 +292,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           REDIS_PORT: '6379',
           NOMAD_STORAGE_PATH: '/app/storage',
           URL: url || `http://127.0.0.1:${uiPort}`,
-          ...(ollamaUrl ? { NOMAD_OLLAMA_URL: ollamaUrl } : {}),
+          ...(ollamaUrl ? { NOMAD_OLLAMA_URL: `http://${ollamaUrl}` } : {}),
           LOG_LEVEL: 'info',
           DISABLE_COMPRESSION: 'false',
         },
@@ -329,11 +338,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: i18n('Information Library'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, `http://127.0.0.1:${kiwixPort}/`, {
-            timeout: 10_000,
-            errorMessage: i18n('The information library is not ready'),
-            successMessage: i18n('The information library is ready'),
-          }),
+          sdk.healthCheck.checkWebUrl(
+            effects,
+            `http://127.0.0.1:${kiwixPort}/`,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('The information library is not ready'),
+              successMessage: i18n('The information library is ready'),
+            },
+          ),
       },
       requires: ['kiwix-library'],
     })
@@ -349,11 +362,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: i18n('Education Platform'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, `http://127.0.0.1:${kolibriPort}/`, {
-            timeout: 10_000,
-            errorMessage: i18n('The education platform is not ready'),
-            successMessage: i18n('The education platform is ready'),
-          }),
+          sdk.healthCheck.checkWebUrl(
+            effects,
+            `http://127.0.0.1:${kolibriPort}/`,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('The education platform is not ready'),
+              successMessage: i18n('The education platform is ready'),
+            },
+          ),
       },
       requires: [],
     })
@@ -369,11 +386,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: i18n('Notes'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, `http://127.0.0.1:${flatnotesPort}/`, {
-            timeout: 10_000,
-            errorMessage: i18n('Notes is not ready'),
-            successMessage: i18n('Notes is ready'),
-          }),
+          sdk.healthCheck.checkWebUrl(
+            effects,
+            `http://127.0.0.1:${flatnotesPort}/`,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('Notes is not ready'),
+              successMessage: i18n('Notes is ready'),
+            },
+          ),
       },
       requires: [],
     })
@@ -385,11 +406,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: i18n('Data Tools'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, `http://127.0.0.1:${cyberchefPort}/`, {
-            timeout: 10_000,
-            errorMessage: i18n('Data tools are not ready'),
-            successMessage: i18n('Data tools are ready'),
-          }),
+          sdk.healthCheck.checkWebUrl(
+            effects,
+            `http://127.0.0.1:${cyberchefPort}/`,
+            {
+              timeout: 10_000,
+              errorMessage: i18n('Data tools are not ready'),
+              successMessage: i18n('Data tools are ready'),
+            },
+          ),
       },
       requires: [],
     })
