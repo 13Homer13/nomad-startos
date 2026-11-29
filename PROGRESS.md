@@ -58,3 +58,12 @@
 - Verified: ports unique by script; mounts match 00-main (`content/zim`, `main/kolibri-gen2`, `main/flatnotes`); images' entrypoints/CMD and port env names read from their registry configs; the library XML is the same empty shape `KiwixLibraryService._buildXml([])` produces. `npx tsc --noEmit` not run (no `node_modules`).
 - Handed over: BUILD-TODO.md — `make x86 && make install`, all-green/4-apps checks, ZIM download + `curl 127.0.0.1:8090`.
 - Blocked: none.
+
+## Step 09 — interfaces and the auth gate — done
+- Changed: `startos/actions/setPassword.ts`, `startos/init/watchPassword.ts`, `actions/index.ts`, `init/index.ts` (watcher last), `interfaces.ts` (5 UIs + Kolibri zip), `main.ts` (`URL` from the `ui` primary address via `.const()`), `utils.ts` (`uiUsername = 'nomad'`), `patches/0005-startos-plain-http-cookie.patch` (session cookie is not `Secure` under the flag), i18n keys 25–39.
+- Addendum checklist: the file `CLAUDE-StartOS-Auth-Pattern-Addendum.md` is missing from the workspace, so the checklist in `AGENTS.local.md` § "Auto-generated admin credential / auth gate" was followed in its place — (1) no password in install seeds; (2) dedicated watcher, critical task, generates nothing, last in init; (3) one `set-password` action whose name/warning switch on existence and which generates + stores + displays once, `visibility: 'enabled'`; (4) `addSsl.auth` only when `uiPassword` exists; (5) every string through `i18n()` in all 5 locales. README/instructions flow is step 12.
+- Kolibri 8311: its frontend builds the zip URL from `window.location.origin` at the runtime `ZIP_CONTENT_PORT` (verified in `packages/kolibri/urls.js` `generateUrl` and `utils/paths.py`), so it does follow the proxied host and scheme. The binding pins external 8311 on both legs and exports a separate `api` interface; it is gated like the UIs, so the device check must confirm a sandboxed iframe accepts the Basic challenge (no `allow-modals` in its sandbox attribute).
+- Proxy pitfalls: Adonis has no host validation and CSRF is already disabled upstream; `ALLOWED_HOSTS` is `*` in Kolibri; Kiwix/FlatNotes/CyberChef use relative URLs. The one real defect was the production `Secure` session cookie failing on the plain LAN leg — patched in 0005.
+- Verified: `git apply --check` passes 0001 → 0005 in order on clean v1.35.2; interface ports match `utils.ts`; no MySQL/Redis/Qdrant binding. `npx tsc --noEmit` not run (no `node_modules`).
+- Handed over: BUILD-TODO.md — apply-check, install, critical-task/5-interface/8311/plain-HTTP checks.
+- Blocked: none.

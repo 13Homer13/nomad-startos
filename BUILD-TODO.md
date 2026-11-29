@@ -52,3 +52,12 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - Expect all 8 daemons green on the device.
 - The Command Center dashboard lists exactly Kiwix, Kolibri, FlatNotes and CyberChef as running (plus AI as unavailable).
 - In the Command Center, download `wikipedia_en_100_mini` and confirm that `curl 127.0.0.1:8090` inside the container lists it without a restart.
+
+## Step 09 — interfaces and auth gate
+
+- `git -C upstream apply --check ../patches/0005-startos-plain-http-cookie.patch` after 0001–0004 — expect clean apply in order.
+- `make x86 && make install`
+- On a fresh install, expect the critical task to block start until the Set Web UI Password action runs.
+- Each of the five UI interfaces asks for username `nomad` + that password, then opens the right app, over LAN https and over Tor.
+- A Kolibri interactive exercise loads (the zip-content iframe on port 8311); record it if it does not.
+- Open the UI over plain `http://` and confirm the session survives (cookie is not `Secure`).

@@ -1,0 +1,23 @@
+diff --git a/admin/config/app.ts b/admin/config/app.ts
+index 1292af7..2cd6115 100644
+--- a/admin/config/app.ts
++++ b/admin/config/app.ts
+@@ -2,6 +2,7 @@ import env from '#start/env'
+ import app from '@adonisjs/core/services/app'
+ import { Secret } from '@adonisjs/core/helpers'
+ import { defineConfig } from '@adonisjs/core/http'
++import { isStartosRuntime } from '#services/startos_service_backend'
+ 
+ /**
+  * The app key is used for encrypting cookies, generating signed URLs,
+@@ -34,7 +35,9 @@ export const http = defineConfig({
+     path: '/',
+     maxAge: '2h',
+     httpOnly: true,
+-    secure: app.inProduction,
++    // Both the plain and the TLS leg are first-class StartOS addresses, so the
++    // session cookie must also survive plain HTTP.
++    secure: isStartosRuntime() ? false : app.inProduction,
+     sameSite: 'lax',
+   },
+ })

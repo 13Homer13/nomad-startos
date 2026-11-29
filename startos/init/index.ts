@@ -5,6 +5,7 @@ import { versionGraph } from '../versions'
 import { actions } from '../actions'
 import { restoreInit } from '../backups'
 import { generateSecrets } from './generateSecrets'
+import { watchPassword } from './watchPassword'
 
 export const init = sdk.setupInit(
   restoreInit,
@@ -13,6 +14,7 @@ export const init = sdk.setupInit(
   actions,
   dependencies,
   generateSecrets,
+  watchPassword,
 )
 
 export const uninit = sdk.setupUninit(versionGraph)

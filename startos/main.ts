@@ -21,6 +21,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
     throw new Error(i18n('Missing generated secrets; reinstall the service.'))
   }
 
+  const url = await sdk.host
+    .getOwn(effects, 'ui-multi', host => {
+      const iface = host?.bindings[uiPort]?.interfaces['ui']
+      if (!iface) return ''
+      const { addressInfo } = iface
+      const hostnames = addressInfo.nonLocal.hostnames.length
+        ? addressInfo.nonLocal.hostnames
+        : addressInfo.hostnames
+      return hostnames[0] ? addressInfo.toUrl(hostnames[0]) : ''
+    })
+    .const()
+
   const mysqlSub = sdk.SubContainer.of(
     effects,
     { imageId: 'mysql' },
@@ -240,7 +252,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           REDIS_HOST: '127.0.0.1',
           REDIS_PORT: '6379',
           NOMAD_STORAGE_PATH: '/app/storage',
-          URL: `http://127.0.0.1:${uiPort}`,
+          URL: url || `http://127.0.0.1:${uiPort}`,
           LOG_LEVEL: 'info',
           DISABLE_COMPRESSION: 'false',
         },

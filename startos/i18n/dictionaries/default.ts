@@ -30,6 +30,25 @@ const dict = {
   // interfaces.ts
   'Web UI': 23,
   'The web interface of Project NOMAD': 24,
+  'Offline Wikipedia, medical references, how-to guides and ebooks.': 25,
+  'Khan Academy courses with progress tracking.': 26,
+  'Kolibri Content': 27,
+  'Interactive course content served by Kolibri. Opened inside the Education Platform.': 28,
+  'Local note-taking with Markdown.': 29,
+  'Data encoding, encryption and analysis tools.': 30,
+
+  // set-password.ts
+  'Set Web UI Password': 31,
+  'Reset Web UI Password': 32,
+  'Generate the password your browser asks for when you open any Project NOMAD interface. The username is always "nomad". Running this again replaces the existing password.': 33,
+  'The current password stops working as soon as this runs. Browsers cache these logins, so open a private window if the old one still seems to work.': 34,
+  'Web UI Password Set': 35,
+  'Your browser asks for these the next time you open a Project NOMAD interface. Save the password now — it is not shown again.': 36,
+  'Username': 37,
+  'Password': 38,
+
+  // watchPassword.ts
+  'Set the web UI password before starting Project NOMAD': 39,
 } as const
 
 /**
