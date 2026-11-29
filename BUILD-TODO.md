@@ -67,3 +67,10 @@ Commands to run on the build machine. Results are written back into `PROGRESS.md
 - `git -C upstream apply --check ../patches/0006-startos-links.patch` after 0001–0005 — expect clean apply in order.
 - `make x86 && make install`
 - From a LAN https session and from a Tor session, click every tile on the Command Center: each must open the matching app on the same kind of address the session is using (LAN IP/.local, or the onion).
+
+## Step 11 — Ollama dependency
+
+- `git -C upstream apply --check ../patches/0007-startos-ollama.patch` after 0001–0006 — expect clean apply in order.
+- `make x86 && make install`
+- Without Ollama: the dashboard is fine, AI shows unavailable, and the logs have no errors.
+- Install the `ollama` package: NOMAD restarts once, pull a small model, chat, and upload a KB file — confirm it gets embedded into Qdrant.

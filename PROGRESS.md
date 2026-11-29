@@ -74,3 +74,10 @@
 - Verified: `git apply --check` passes 0001 → 0006 in order on clean v1.35.2; the port keys match `utils.ts` and the seeder's `ui_location` values; `nonLocal` keeps LAN/.local/domain/onion and drops loopback/bridge.
 - Handed over: BUILD-TODO.md — apply-check, LAN-https and Tor tile checks.
 - Blocked: none.
+
+## Step 11 — Ollama as an optional dependency — done
+- Changed: `dependencies.ts` (`ollama` optional, `kind: 'running'`, `healthChecks: ['primary']`, range `>=0.31.2:2`, `enabled` on `NOMAD_OLLAMA_URL`), `main.ts` resolves `getBridgeAddress({packageId:'ollama', hostId:'api-multi', internalPort:11434, ssl:false}).const()` and sets `NOMAD_OLLAMA_URL` only when it resolves, `patches/0007-startos-ollama.patch` (`getServiceURL` prefers the env then KV, seeder toggles the row's `installed` with the env, `configureRemote` start/stop are StartOS-managed, remote-URL form hidden by a new `ollamaManaged` shared prop), i18n key 40.
+- Decisions: host id `api-multi` and port `11434` verified in `Start9Labs/ollama-startos` `startos/utils.ts` and hardcoded with a comment. `ollama_compute.ts` has no URL resolution at v1.35.2 (log helpers only), so it needed no change. Generic start/stop (`/services/affect`) was already guarded by 0001.
+- Verified: `git apply --check` passes 0001 → 0007 in order on clean v1.35.2; env is absent (not placeholder) without the package, matching the bridge-address rule; the dependency id used by the manifest equals the `getBridgeAddress` package id.
+- Handed over: BUILD-TODO.md — apply-check, without-Ollama check, install/chat/KB-embed checks.
+- Blocked: none.

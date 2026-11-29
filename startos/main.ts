@@ -34,6 +34,16 @@ export const main = sdk.setupMain(async ({ effects }) => {
     })
     .const()
 
+  // Host id and internal port come from ollama-startos/startos/utils.ts.
+  const ollamaUrl = await sdk.host
+    .getBridgeAddress(effects, {
+      packageId: 'ollama',
+      hostId: 'api-multi',
+      internalPort: 11434,
+      ssl: false,
+    })
+    .const()
+
   const links: Record<string, string[]> = {}
   for (const [hostId, port, ifaceId] of [
     ['kiwix-multi', kiwixPort, 'kiwix'],
@@ -273,6 +283,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           REDIS_PORT: '6379',
           NOMAD_STORAGE_PATH: '/app/storage',
           URL: url || `http://127.0.0.1:${uiPort}`,
+          ...(ollamaUrl ? { NOMAD_OLLAMA_URL: ollamaUrl } : {}),
           LOG_LEVEL: 'info',
           DISABLE_COMPRESSION: 'false',
         },

@@ -42,6 +42,7 @@ export default {
     37: 'Nombre de usuario',
     38: 'Contraseña',
     39: 'Establece la contraseña de la interfaz web antes de iniciar Project NOMAD',
+    40: 'Opcional: chat de IA y embeddings locales. Instala el paquete Ollama y Project NOMAD lo usa automáticamente.',
   },
   de_DE: {
     0: 'Starte Project NOMAD!',
@@ -84,6 +85,7 @@ export default {
     37: 'Benutzername',
     38: 'Passwort',
     39: 'Legen Sie das Weboberflächen-Passwort fest, bevor Sie Project NOMAD starten',
+    40: 'Optional: lokaler KI-Chat und Embeddings. Installieren Sie das Ollama-Paket, dann nutzt Project NOMAD es automatisch.',
   },
   pl_PL: {
     0: 'Uruchamianie Project NOMAD!',
@@ -126,6 +128,7 @@ export default {
     37: 'Nazwa użytkownika',
     38: 'Hasło',
     39: 'Ustaw hasło interfejsu webowego przed uruchomieniem Project NOMAD',
+    40: 'Opcjonalnie: lokalny czat AI i embeddingi. Zainstaluj pakiet Ollama, a Project NOMAD użyje go automatycznie.',
   },
   fr_FR: {
     0: 'Démarrage de Project NOMAD !',
@@ -168,5 +171,6 @@ export default {
     37: "Nom d'utilisateur",
     38: 'Mot de passe',
     39: "Définissez le mot de passe de l'interface web avant de démarrer Project NOMAD",
+    40: "Optionnel : chat IA et embeddings locaux. Installez le paquet Ollama et Project NOMAD l'utilise automatiquement.",
   },
 } satisfies Record<string, LangDict>

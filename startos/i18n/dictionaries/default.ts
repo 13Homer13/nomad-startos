@@ -49,6 +49,9 @@ const dict = {
 
   // watchPassword.ts
   'Set the web UI password before starting Project NOMAD': 39,
+
+  // dependencies.ts
+  'Optional: local AI chat and embeddings. Install the Ollama package and Project NOMAD uses it automatically.': 40,
 } as const
 
 /**
