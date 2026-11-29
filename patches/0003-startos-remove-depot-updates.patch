@@ -1,0 +1,624 @@
+diff --git a/admin/commands/queue/work.ts b/admin/commands/queue/work.ts
+index 22c6a73..db842f7 100644
+--- a/admin/commands/queue/work.ts
++++ b/admin/commands/queue/work.ts
+@@ -12,6 +12,7 @@ import { CheckServiceUpdatesJob } from '#jobs/check_service_updates_job'
+ import { AutoUpdateJob } from '#jobs/auto_update_job'
+ import { AppAutoUpdateJob } from '#jobs/app_auto_update_job'
+ import { ContentAutoUpdateJob } from '#jobs/content_auto_update_job'
++import { isStartosRuntime } from '#services/startos_service_backend'
+ import { DownloadDrugDataJob } from '#jobs/download_drug_data_job'
+ import { IngestDrugDataJob } from '#jobs/ingest_drug_data_job'
+ import { stallOptionsForQueue, type StallOptions } from '../../app/utils/queue_stall_options.js'
+@@ -160,11 +161,15 @@ export default class QueueWork extends BaseCommand {
+       this.logger.info(`Worker started for queue: ${queueName}`)
+     }
+ 
+-    // Schedule nightly update checks (idempotent, will persist over restarts)
+-    await CheckUpdateJob.scheduleNightly()
+-    await CheckServiceUpdatesJob.scheduleNightly()
+-    await AutoUpdateJob.schedule()
+-    await AppAutoUpdateJob.schedule()
++    // Schedule nightly update checks (idempotent, will persist over restarts).
++    // StartOS owns the app image, so the app must not update itself or the catalog apps;
++    // content collections are still the app's own data and keep their scheduler.
++    if (!isStartosRuntime()) {
++      await CheckUpdateJob.scheduleNightly()
++      await CheckServiceUpdatesJob.scheduleNightly()
++      await AutoUpdateJob.schedule()
++      await AppAutoUpdateJob.schedule()
++    }
+     await ContentAutoUpdateJob.schedule()
+ 
+     // Safety net: log unhandled rejections instead of crashing the worker process.
+diff --git a/admin/config/inertia.ts b/admin/config/inertia.ts
+index 11ad747..68bb40e 100644
+--- a/admin/config/inertia.ts
++++ b/admin/config/inertia.ts
+@@ -1,5 +1,6 @@
+ import KVStore from '#models/kv_store'
+ import { SystemService } from '#services/system_service'
++import { isStartosRuntime } from '#services/startos_service_backend'
+ import { defineConfig } from '@adonisjs/inertia'
+ import type { InferSharedProps } from '@adonisjs/inertia/types'
+ 
+@@ -21,6 +22,9 @@ const inertiaConfig = defineConfig({
+   sharedData: {
+     appVersion: () => SystemService.getAppVersion(),
+     environment: process.env.NODE_ENV || 'production',
++    // Which runtime owns the app's lifecycle. Components read this through
++    // `useManagedByStartos()` rather than testing the environment variable.
++    managedBy: () => (isStartosRuntime() ? 'startos' : ''),
+     aiAssistantName: async () => {
+       const now = Date.now()
+       if (_assistantNameCache && now < _assistantNameCache.expiresAt) {
+diff --git a/admin/inertia/components/GpuPassthroughAlert.tsx b/admin/inertia/components/GpuPassthroughAlert.tsx
+index f0c7238..757bc1c 100644
+--- a/admin/inertia/components/GpuPassthroughAlert.tsx
++++ b/admin/inertia/components/GpuPassthroughAlert.tsx
+@@ -6,6 +6,7 @@ import { useNotifications } from '~/context/NotificationContext'
+ import { useModals } from '~/context/ModalContext'
+ import api from '~/lib/api'
+ import type { GpuHealthStatus } from '../../types/system'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ 
+ const DISMISS_KEY = 'nomad:gpu-banner-dismissed'
+ const HSA_OVERRIDE_PATTERN = /^\d{1,2}\.\d{1,2}\.\d{1,2}$/
+@@ -28,6 +29,7 @@ export default function GpuPassthroughAlert({
+ }) {
+   const { addNotification } = useNotifications()
+   const { openModal, closeAllModals } = useModals()
++  const managedByStartos = useManagedByStartos()
+   const [reinstalling, setReinstalling] = useState(false)
+   const [dismissed, setDismissed] = useState(() => {
+     try {
+@@ -37,6 +39,9 @@ export default function GpuPassthroughAlert({
+     }
+   })
+ 
++  // StartOS owns the container, so there is no in-app reinstall to offer here.
++  if (managedByStartos) return null
++
+   if (gpuHealth?.status !== 'passthrough_failed' || dismissed) return null
+ 
+   const isAmd = gpuHealth.gpuVendor === 'amd'
+diff --git a/admin/inertia/hooks/useManagedByStartos.ts b/admin/inertia/hooks/useManagedByStartos.ts
+new file mode 100644
+index 0000000..b497f2d
+--- /dev/null
++++ b/admin/inertia/hooks/useManagedByStartos.ts
+@@ -0,0 +1,7 @@
++import { usePage } from '@inertiajs/react'
++
++// `managedBy` is an Inertia shared prop (config/inertia.ts), so the frontend reads the
++// runtime from the server rather than testing the environment variable.
++export const useManagedByStartos = () => {
++  return usePage<{ managedBy?: string }>().props?.managedBy === 'startos'
++}
+diff --git a/admin/inertia/hooks/useUpdateAvailable.ts b/admin/inertia/hooks/useUpdateAvailable.ts
+index f281202..ff296e2 100644
+--- a/admin/inertia/hooks/useUpdateAvailable.ts
++++ b/admin/inertia/hooks/useUpdateAvailable.ts
+@@ -1,14 +1,17 @@
+ import api from "~/lib/api"
+ import { CheckLatestVersionResult } from "../../types/system"
+ import { useQuery } from "@tanstack/react-query"
++import { useManagedByStartos } from "./useManagedByStartos"
+ 
+ 
+ export const useUpdateAvailable = () => {
++    const managedByStartos = useManagedByStartos()
+     const queryData = useQuery<CheckLatestVersionResult | undefined>({
+         queryKey: ['system-update-available'],
+         queryFn: () => api.checkLatestVersion(),
+         refetchInterval: Infinity, // Disable automatic refetching
+         refetchOnWindowFocus: false,
++        enabled: !managedByStartos, // the check route is not registered under StartOS
+     })
+ 
+     return queryData.data
+diff --git a/admin/inertia/layouts/SettingsLayout.tsx b/admin/inertia/layouts/SettingsLayout.tsx
+index eb9de34..7d46136 100644
+--- a/admin/inertia/layouts/SettingsLayout.tsx
++++ b/admin/inertia/layouts/SettingsLayout.tsx
+@@ -20,6 +20,7 @@ import { getServiceLink } from '~/lib/navigation'
+ import useServiceInstalledStatus from '~/hooks/useServiceInstalledStatus'
+ import useCreatorPacks from '~/hooks/useCreatorPacks'
+ import { useSystemSetting } from '~/hooks/useSystemSetting'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ import { SERVICE_NAMES } from '../../constants/service_names'
+ 
+ export default function SettingsLayout({ children }: { children: React.ReactNode }) {
+@@ -32,22 +33,29 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
+   // per-app custom_url override has nothing to attach to. Fall back to the override
+   // set in Advanced settings so the link works behind a reverse proxy / local DNS.
+   const { data: serviceLogsUrlSetting } = useSystemSetting({ key: 'ui.serviceLogsUrl' })
++  // StartOS manages the app's lifecycle and runs Dozzle, so its own Settings menu drops the
++  // entries that only made sense when the app managed itself.
++  const managedByStartos = useManagedByStartos()
+ 
+   const navigation = [
+     ...(aiAssistantInstallStatus.isInstalled ? [{ name: aiAssistantName, href: '/settings/models', icon: IconWand, current: false }] : []),
+-    { name: 'Supply Depot', href: '/supply-depot', icon: IconBox, current: false },
++    ...(managedByStartos ? [] : [{ name: 'Supply Depot', href: '/supply-depot', icon: IconBox, current: false }]),
+     { name: 'Benchmark', href: '/settings/benchmark', icon: IconChartBar, current: false },
+     { name: 'Content Explorer', href: '/settings/zim/remote-explorer', icon: IconZoom, current: false },
+     { name: 'Content Manager', href: '/settings/zim', icon: IconFolder, current: false },
+     ...(creatorPacksConfigured ? [{ name: 'Creator Packs', href: '/settings/creator-packs', icon: IconMovie, current: false }] : []),
+     { name: 'Maps Manager', href: '/settings/maps', icon: IconMapRoute, current: false },
+-    {
+-      name: 'Service Logs & Metrics',
+-      href: getServiceLink('9999', serviceLogsUrlSetting?.value),
+-      icon: IconDashboard,
+-      current: false,
+-      target: '_blank',
+-    },
++    ...(managedByStartos
++      ? []
++      : [
++          {
++            name: 'Service Logs & Metrics',
++            href: getServiceLink('9999', serviceLogsUrlSetting?.value),
++            icon: IconDashboard,
++            current: false,
++            target: '_blank',
++          },
++        ]),
+     {
+       name: 'Check for Updates',
+       href: '/settings/update',
+diff --git a/admin/inertia/pages/easy-setup/index.tsx b/admin/inertia/pages/easy-setup/index.tsx
+index 64b9398..2f1f2d0 100644
+--- a/admin/inertia/pages/easy-setup/index.tsx
++++ b/admin/inertia/pages/easy-setup/index.tsx
+@@ -18,6 +18,7 @@ import { useNotifications } from '~/context/NotificationContext'
+ import useInternetStatus from '~/hooks/useInternetStatus'
+ import useCreatorPacks from '~/hooks/useCreatorPacks'
+ import { useSystemInfo } from '~/hooks/useSystemInfo'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ import { getPrimaryDiskInfo } from '~/hooks/useDiskDisplayData'
+ import classNames from 'classnames'
+ import type { CategoryWithStatus, SpecTier, SpecResource } from '../../../types/collections'
+@@ -110,6 +111,7 @@ export default function EasySetupWizard(props: {
+   system: { services: ServiceSlim[]; remoteOllamaUrl: string }
+ }) {
+   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
++  const managedByStartos = useManagedByStartos()
+   const CORE_CAPABILITIES = buildCoreCapabilities(aiAssistantName)
+ 
+   const [currentStep, setCurrentStep] = useState<WizardStep>(1)
+@@ -419,7 +421,11 @@ export default function EasySetupWizard(props: {
+       const servicesToInstall = remoteOllamaEnabled
+         ? selectedServices.filter((s) => s !== SERVICE_NAMES.OLLAMA)
+         : selectedServices
+-      const installPromises = servicesToInstall.map((serviceName) => api.installService(serviceName))
++      // Under StartOS the catalog apps are supplied by StartOS itself, so the wizard has no
++      // install route to call and leaves the apps to the server.
++      const installPromises = managedByStartos
++        ? []
++        : servicesToInstall.map((serviceName) => api.installService(serviceName))
+ 
+       await Promise.all(installPromises)
+ 
+@@ -826,7 +832,9 @@ export default function EasySetupWizard(props: {
+ 
+             {/* Everything beyond the core capabilities lives in Supply Depot,
+                 the browsable app catalog. Keep onboarding focused and point
+-                users there for Notes, Data Tools, and the rest. */}
++                users there for Notes, Data Tools, and the rest. Under StartOS
++                there is no in-app catalog, so the whole prompt is skipped. */}
++            {!managedByStartos && (
+             <div className="border-t border-desert-stone-light pt-6">
+               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-lg bg-surface-secondary p-4">
+                 <div>
+@@ -847,6 +855,7 @@ export default function EasySetupWizard(props: {
+                 </StyledButton>
+               </div>
+             </div>
++            )}
+           </>
+         )}
+       </div>
+diff --git a/admin/inertia/pages/home.tsx b/admin/inertia/pages/home.tsx
+index b22614b..f987ca6 100644
+--- a/admin/inertia/pages/home.tsx
++++ b/admin/inertia/pages/home.tsx
+@@ -13,6 +13,7 @@ import { getServiceLink } from '~/lib/navigation'
+ import { ServiceSlim } from '../../types/services'
+ import DynamicIcon, { DynamicIconName } from '~/components/DynamicIcon'
+ import { useUpdateAvailable } from '~/hooks/useUpdateAvailable'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ import { useSystemSetting } from '~/hooks/useSystemSetting'
+ import {
+   useBenchmarkRerunBanner,
+@@ -123,6 +124,7 @@ export default function Home(props: {
+ }) {
+   const items: DashboardItem[] = []
+   const updateInfo = useUpdateAvailable();
++  const managedByStartos = useManagedByStartos()
+   const rerunBanner = useBenchmarkRerunBanner()
+   const queryClient = useQueryClient()
+   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
+@@ -217,8 +219,9 @@ export default function Home(props: {
+     items.push(DRUG_REFERENCE_ITEM)
+   }
+ 
+-  // Add system items
+-  items.push(...SYSTEM_ITEMS)
++  // Add system items. The Supply Depot tile is the self-managed UI, so under StartOS the
++  // dashboard does not offer it.
++  items.push(...SYSTEM_ITEMS.filter((item) => !(managedByStartos && item.to === '/supply-depot')))
+ 
+   // Sort all items by display order
+   items.sort((a, b) => a.displayOrder - b.displayOrder)
+@@ -227,7 +230,7 @@ export default function Home(props: {
+     <AppLayout>
+       <Head title="Command Center" />
+       {
+-        updateInfo?.updateAvailable && (
++        !managedByStartos && updateInfo?.updateAvailable && (
+           <div className='flex justify-center items-center p-4 w-full'>
+             <Alert
+               title="An update is available for Project NOMAD!"
+diff --git a/admin/inertia/pages/settings/apps.tsx b/admin/inertia/pages/settings/apps.tsx
+index 8afbacb..c85f6ff 100644
+--- a/admin/inertia/pages/settings/apps.tsx
++++ b/admin/inertia/pages/settings/apps.tsx
+@@ -17,6 +17,7 @@ import { useTransmit } from 'react-adonis-transmit'
+ import { BROADCAST_CHANNELS } from '../../../constants/broadcast'
+ import { IconArrowUp, IconCheck, IconDownload } from '@tabler/icons-react'
+ import UpdateServiceModal from '~/components/UpdateServiceModal'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ 
+ function extractTag(containerImage: string): string {
+   if (!containerImage) return ''
+@@ -30,6 +31,7 @@ export default function SettingsPage(props: { system: { services: ServiceSlim[]
+   const { isOnline } = useInternetStatus()
+   const { subscribe } = useTransmit()
+   const installActivity = useServiceInstallationActivity()
++  const managedByStartos = useManagedByStartos()
+ 
+   const [isInstalling, setIsInstalling] = useState(false)
+   const [loading, setLoading] = useState(false)
+@@ -213,6 +215,22 @@ export default function SettingsPage(props: { system: { services: ServiceSlim[]
+   }
+ 
+   const AppActions = ({ record }: { record: ServiceSlim }) => {
++    // StartOS installs and runs the apps, so the app page only links out to them.
++    if (managedByStartos) {
++      return record.installed ? (
++        <div className="flex flex-wrap gap-2">
++          <StyledButton
++            icon={'IconExternalLink'}
++            onClick={() => {
++              window.open(getServiceLink(record.ui_location || 'unknown', record.custom_url), '_blank')
++            }}
++          >
++            Open
++          </StyledButton>
++        </div>
++      ) : null
++    }
++
+     const ForceReinstallButton = () => (
+       <StyledButton
+         icon="IconDownload"
+@@ -360,6 +378,7 @@ export default function SettingsPage(props: { system: { services: ServiceSlim[]
+                 Manage the applications that are available in your Project NOMAD instance. Nightly update checks will automatically detect when new versions of these apps are available.
+               </p>
+             </div>
++            {!managedByStartos && (
+             <StyledButton
+               icon="IconRefreshAlert"
+               onClick={handleCheckUpdates}
+@@ -368,6 +387,7 @@ export default function SettingsPage(props: { system: { services: ServiceSlim[]
+             >
+               Check for Updates
+             </StyledButton>
++            )}
+           </div>
+           {loading && <LoadingSpinner fullscreen />}
+           {!loading && (
+diff --git a/admin/inertia/pages/settings/update.tsx b/admin/inertia/pages/settings/update.tsx
+index fe3d449..9c97e30 100644
+--- a/admin/inertia/pages/settings/update.tsx
++++ b/admin/inertia/pages/settings/update.tsx
+@@ -12,10 +12,9 @@ import Switch from '~/components/inputs/Switch'
+ import { useMutation } from '@tanstack/react-query'
+ import { useNotifications } from '~/context/NotificationContext'
+ import { useSystemSetting } from '~/hooks/useSystemSetting'
+-import CoreAutoUpdateSection from '~/components/updates/CoreAutoUpdateSection'
+-import AppAutoUpdateSection from '~/components/updates/AppAutoUpdateSection'
+ import ContentAutoUpdateSection from '~/components/updates/ContentAutoUpdateSection'
+ import ContentUpdatesSection from '~/components/updates/ContentUpdatesSection'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ 
+ type Props = {
+   updateAvailable: boolean
+@@ -43,6 +42,7 @@ const ADVANCED_STAGES: ReadonlySet<SystemUpdateStatus['stage']> = new Set([
+ 
+ export default function SystemUpdatePage(props: { system: Props }) {
+   const { addNotification } = useNotifications()
++  const managedByStartos = useManagedByStartos()
+ 
+   const [isUpdating, setIsUpdating] = useState(false)
+   const [updateStatus, setUpdateStatus] = useState<SystemUpdateStatus | null>(null)
+@@ -236,6 +236,10 @@ export default function SystemUpdatePage(props: { system: Props }) {
+       <Head title="System Update" />
+       <div className="xl:pl-72 w-full">
+         <main className="px-6 lg:px-12 py-6 lg:py-8">
++          {/* Self-update is StartOS's job, so the system-update UI is not offered here;
++              content updates still run inside the app. */}
++          {!managedByStartos && (
++            <>
+           <div className="mb-8">
+             <h1 className="text-4xl font-bold text-desert-green mb-2">System Update</h1>
+             <p className="text-desert-stone-dark">
+@@ -452,8 +456,8 @@ export default function SystemUpdatePage(props: { system: Props }) {
+               description="Receive release candidate (RC) versions before they are officially released. Note: RC versions may contain bugs and are not recommended for environments where stability and data integrity are critical."
+             />
+           </div>
+-          <CoreAutoUpdateSection />
+-          <AppAutoUpdateSection />
++            </>
++          )}
+           <ContentAutoUpdateSection />
+           <ContentUpdatesSection />
+           <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden py-6 mt-12">
+diff --git a/admin/start/routes.ts b/admin/start/routes.ts
+index f1f4b21..a7a2a0a 100644
+--- a/admin/start/routes.ts
++++ b/admin/start/routes.ts
+@@ -28,6 +28,7 @@ import ZimController from '#controllers/zim_controller'
+ import router from '@adonisjs/core/services/router'
+ import transmit from '@adonisjs/transmit/services/main'
+ import { documented } from '#start/openapi/documented'
++import { isStartosRuntime } from '#services/startos_service_backend'
+ import {
+   remoteDownloadValidator,
+   remoteDownloadWithMetadataValidator,
+@@ -100,7 +101,10 @@ router.get('/home', [HomeController, 'home'])
+ router.on('/about').renderInertia('about')
+ router.get('/chat', [ChatsController, 'inertia'])
+ router.get('/maps', [MapsController, 'index'])
+-router.get('/supply-depot', [SupplyDepotController, 'index'])
++// Under the StartOS runtime the bundled apps are StartOS services: there is no Supply Depot,
++// nothing can be installed or self-updated from inside the app, and the app's own lifecycle is
++// StartOS's. Everything below is gated on the runtime, and the content-update routes stay open.
++if (!isStartosRuntime()) router.get('/supply-depot', [SupplyDepotController, 'index'])
+ router.on('/knowledge-base').redirectToPath('/chat?knowledge_base=true') // redirect for legacy knowledge-base links
+ 
+ router.get('/easy-setup', [EasySetupController, 'index'])
+@@ -138,7 +142,12 @@ router
+ router
+   .group(() => {
+     router.get('/system', [SettingsController, 'system'])
+-    router.on('/apps').redirectToPath('/supply-depot') // superseded by Supply Depot
++    if (isStartosRuntime()) {
++      // No Supply Depot to redirect to, so the Settings → Apps page serves the catalog rows.
++      router.get('/apps', [SettingsController, 'apps'])
++    } else {
++      router.on('/apps').redirectToPath('/supply-depot') // superseded by Supply Depot
++    }
+     router.get('/legal', [SettingsController, 'legal'])
+     router.get('/maps', [SettingsController, 'maps'])
+     router.get('/models', [SettingsController, 'models'])
+@@ -546,63 +555,65 @@ router
+       tags: ['system'],
+       request: affectServiceValidator,
+     })
+-    documented(router.post('/services/install', [SystemController, 'installService']), {
+-      summary: 'Install a service',
+-      tags: ['system'],
+-      request: installServiceValidator,
+-    })
+-    documented(router.post('/services/force-reinstall', [SystemController, 'forceReinstallService']), {
+-      summary: 'Force reinstall a service',
+-      tags: ['system'],
+-      request: installServiceValidator,
+-    })
+-    documented(router.post('/services/uninstall', [SystemController, 'uninstallService']), {
+-      summary: 'Uninstall a service',
+-      tags: ['system'],
+-      request: uninstallServiceValidator,
+-    })
+-    documented(router.post('/services/check-updates', [SystemController, 'checkServiceUpdates']), {
+-      summary: 'Check for service updates',
+-      tags: ['system'],
+-    })
+-    documented(router.get('/services/preflight', [SystemController, 'preflightCheck']), {
+-      summary: 'Preflight a service install',
+-      tags: ['system'],
+-      query: preflightValidator,
+-    })
+-    documented(router.get('/services/suggest-port', [SystemController, 'suggestCustomPort']), {
+-      summary: 'Suggest an available custom port',
+-      tags: ['system'],
+-    })
+-    documented(router.post('/services/preflight-custom', [SystemController, 'preflightCustomApp']), {
+-      summary: 'Preflight a custom app install',
+-      tags: ['system'],
+-      request: preflightCustomValidator,
+-    })
+-    documented(router.post('/services/custom', [SystemController, 'createCustomApp']), {
+-      summary: 'Create a custom app',
+-      tags: ['system'],
+-      request: customAppValidator,
+-    })
+-    documented(router.put('/services/custom', [SystemController, 'updateCustomApp']), {
+-      summary: 'Update a custom app',
+-      tags: ['system'],
+-      request: updateCustomAppValidator,
+-    })
+-    documented(router.post('/services/custom/update', [SystemController, 'updateCustomApp_pullLatest']), {
+-      summary: 'Pull the latest version of a custom app',
+-      tags: ['system'],
+-      request: installServiceValidator,
+-    })
+-    documented(router.delete('/services/custom', [SystemController, 'deleteCustomApp']), {
+-      summary: 'Delete a custom app',
+-      tags: ['system'],
+-      request: deleteCustomAppValidator,
+-    })
+-    documented(router.get('/services/custom/:name', [SystemController, 'getCustomApp']), {
+-      summary: 'Get a custom app',
+-      tags: ['system'],
+-    })
++    if (!isStartosRuntime()) {
++      documented(router.post('/services/install', [SystemController, 'installService']), {
++        summary: 'Install a service',
++        tags: ['system'],
++        request: installServiceValidator,
++      })
++      documented(router.post('/services/force-reinstall', [SystemController, 'forceReinstallService']), {
++        summary: 'Force reinstall a service',
++        tags: ['system'],
++        request: installServiceValidator,
++      })
++      documented(router.post('/services/uninstall', [SystemController, 'uninstallService']), {
++        summary: 'Uninstall a service',
++        tags: ['system'],
++        request: uninstallServiceValidator,
++      })
++      documented(router.post('/services/check-updates', [SystemController, 'checkServiceUpdates']), {
++        summary: 'Check for service updates',
++        tags: ['system'],
++      })
++      documented(router.get('/services/preflight', [SystemController, 'preflightCheck']), {
++        summary: 'Preflight a service install',
++        tags: ['system'],
++        query: preflightValidator,
++      })
++      documented(router.get('/services/suggest-port', [SystemController, 'suggestCustomPort']), {
++        summary: 'Suggest an available custom port',
++        tags: ['system'],
++      })
++      documented(router.post('/services/preflight-custom', [SystemController, 'preflightCustomApp']), {
++        summary: 'Preflight a custom app install',
++        tags: ['system'],
++        request: preflightCustomValidator,
++      })
++      documented(router.post('/services/custom', [SystemController, 'createCustomApp']), {
++        summary: 'Create a custom app',
++        tags: ['system'],
++        request: customAppValidator,
++      })
++      documented(router.put('/services/custom', [SystemController, 'updateCustomApp']), {
++        summary: 'Update a custom app',
++        tags: ['system'],
++        request: updateCustomAppValidator,
++      })
++      documented(router.post('/services/custom/update', [SystemController, 'updateCustomApp_pullLatest']), {
++        summary: 'Pull the latest version of a custom app',
++        tags: ['system'],
++        request: installServiceValidator,
++      })
++      documented(router.delete('/services/custom', [SystemController, 'deleteCustomApp']), {
++        summary: 'Delete a custom app',
++        tags: ['system'],
++        request: deleteCustomAppValidator,
++      })
++      documented(router.get('/services/custom/:name', [SystemController, 'getCustomApp']), {
++        summary: 'Get a custom app',
++        tags: ['system'],
++      })
++    }
+     documented(router.post('/services/links', [SystemController, 'createLinkTile']), {
+       summary: 'Create a dashboard link tile',
+       tags: ['system'],
+@@ -629,24 +640,26 @@ router
+       summary: 'Get service stats',
+       tags: ['system'],
+     })
+-    documented(router.get('/services/:name/available-versions', [SystemController, 'getAvailableVersions']), {
+-      summary: 'List available service versions',
+-      tags: ['system'],
+-    })
+-    documented(router.post('/services/update', [SystemController, 'updateService']), {
+-      summary: 'Update a service',
+-      tags: ['system'],
+-      request: updateServiceValidator,
+-    })
+-    documented(router.post('/services/auto-update', [SystemController, 'setServiceAutoUpdate']), {
+-      summary: 'Set service auto-update',
+-      tags: ['system'],
+-      request: setServiceAutoUpdateValidator,
+-    })
+-    documented(router.get('/apps/auto-update/status', [SystemController, 'getAppAutoUpdateStatus']), {
+-      summary: 'Get app auto-update status',
+-      tags: ['system'],
+-    })
++    if (!isStartosRuntime()) {
++      documented(router.get('/services/:name/available-versions', [SystemController, 'getAvailableVersions']), {
++        summary: 'List available service versions',
++        tags: ['system'],
++      })
++      documented(router.post('/services/update', [SystemController, 'updateService']), {
++        summary: 'Update a service',
++        tags: ['system'],
++        request: updateServiceValidator,
++      })
++      documented(router.post('/services/auto-update', [SystemController, 'setServiceAutoUpdate']), {
++        summary: 'Set service auto-update',
++        tags: ['system'],
++        request: setServiceAutoUpdateValidator,
++      })
++      documented(router.get('/apps/auto-update/status', [SystemController, 'getAppAutoUpdateStatus']), {
++        summary: 'Get app auto-update status',
++        tags: ['system'],
++      })
++    }
+     documented(router.get('/content/auto-update/status', [SystemController, 'getContentAutoUpdateStatus']), {
+       summary: 'Get content auto-update status',
+       tags: ['system'],
+@@ -656,27 +669,29 @@ router
+       tags: ['system'],
+       request: subscribeToReleaseNotesValidator,
+     })
+-    documented(router.get('/latest-version', [SystemController, 'checkLatestVersion']), {
+-      summary: 'Check the latest available version',
+-      tags: ['system'],
+-      query: checkLatestVersionValidator,
+-    })
+-    documented(router.post('/update', [SystemController, 'requestSystemUpdate']), {
+-      summary: 'Request a system update',
+-      tags: ['system'],
+-    })
+-    documented(router.get('/update/status', [SystemController, 'getSystemUpdateStatus']), {
+-      summary: 'Get system update status',
+-      tags: ['system'],
+-    })
+-    documented(router.get('/update/logs', [SystemController, 'getSystemUpdateLogs']), {
+-      summary: 'Get system update logs',
+-      tags: ['system'],
+-    })
+-    documented(router.get('/auto-update/status', [SystemController, 'getAutoUpdateStatus']), {
+-      summary: 'Get system auto-update status',
+-      tags: ['system'],
+-    })
++    if (!isStartosRuntime()) {
++      documented(router.get('/latest-version', [SystemController, 'checkLatestVersion']), {
++        summary: 'Check the latest available version',
++        tags: ['system'],
++        query: checkLatestVersionValidator,
++      })
++      documented(router.post('/update', [SystemController, 'requestSystemUpdate']), {
++        summary: 'Request a system update',
++        tags: ['system'],
++      })
++      documented(router.get('/update/status', [SystemController, 'getSystemUpdateStatus']), {
++        summary: 'Get system update status',
++        tags: ['system'],
++      })
++      documented(router.get('/update/logs', [SystemController, 'getSystemUpdateLogs']), {
++        summary: 'Get system update logs',
++        tags: ['system'],
++      })
++      documented(router.get('/auto-update/status', [SystemController, 'getAutoUpdateStatus']), {
++        summary: 'Get system auto-update status',
++        tags: ['system'],
++      })
++    }
+     documented(router.get('/settings', [SettingsController, 'getSetting']), {
+       summary: 'Get a system setting',
+       tags: ['system'],
