@@ -1,0 +1,73 @@
+diff --git a/admin/providers/version_check_provider.ts b/admin/providers/version_check_provider.ts
+index 20add77..8c8cb0f 100644
+--- a/admin/providers/version_check_provider.ts
++++ b/admin/providers/version_check_provider.ts
+@@ -26,6 +26,12 @@ export default class VersionCheckProvider {
+     if (this.app.getEnvironment() !== 'web') return
+ 
+     setImmediate(async () => {
++      // StartOS: the static logger service can be unset when this fires before the
++      // app has fully booted, so resolve it from the container there.
++      const log: typeof logger =
++        process.env.NOMAD_RUNTIME === 'startos'
++          ? await this.app.container.make('logger').catch(() => logger)
++          : logger
+       try {
+         const KVStore = (await import('#models/kv_store')).default
+         const { SystemService } = await import('#services/system_service')
+@@ -33,23 +39,23 @@ export default class VersionCheckProvider {
+ 
+         const current = SystemService.getAppVersion()
+         if (current === 'dev' || current === '0.0.0'){
+-          logger.info(`[VersionCheckProvider] Skipping self-heal for version ${current}. Appears to be a dev build without proper version set.`)
++          log.info(`[VersionCheckProvider] Skipping self-heal for version ${current}. Appears to be a dev build without proper version set.`)
+           return
+         }
+ 
+-        logger.info(`[VersionCheckProvider] Checking for stale updateAvailable (current=${current})`)
++        log.info(`[VersionCheckProvider] Checking for stale updateAvailable (current=${current})`)
+ 
+         const cachedLatest = (await KVStore.getValue('system.latestVersion')) as string | null
+         const earlyAccess = ((await KVStore.getValue('system.earlyAccess')) ?? false) as boolean
+ 
+         if (cachedLatest && !isNewerVersion(cachedLatest, current, earlyAccess)) {
+           await KVStore.setValue('system.updateAvailable', false)
+-          logger.info(
++          log.info(
+             `[VersionCheckProvider] Cleared stale updateAvailable (cached=${cachedLatest}, current=${current})`
+           )
+         }
+       } catch (err: any) {
+-        logger.warn(`[VersionCheckProvider] Self-heal skipped: ${err?.message ?? err}`)
++        log.warn(`[VersionCheckProvider] Self-heal skipped: ${err?.message ?? err}`)
+       }
+     })
+   }
+diff --git a/install/entrypoint.sh b/install/entrypoint.sh
+index b288653..1069af3 100644
+--- a/install/entrypoint.sh
++++ b/install/entrypoint.sh
+@@ -36,7 +36,22 @@ node ace migration:run --force
+ 
+ # Seed the database if needed
+ echo "Seeding the database..."
+-node ace db:seed
++if [ "$NOMAD_RUNTIME" = "startos" ]; then
++  # A late "Connection is closed" from ioredis can make ace exit 1 after seeding.
++  # Tolerate exactly that error; any other seed failure still stops the service.
++  SEED_RC=0
++  node ace db:seed >/tmp/db-seed.log 2>&1 || SEED_RC=$?
++  cat /tmp/db-seed.log
++  if [ "$SEED_RC" -ne 0 ]; then
++    if grep -q "Connection is closed" /tmp/db-seed.log; then
++      echo "WARNING: db:seed exited $SEED_RC after a closed Redis connection, continuing"
++    else
++      exit "$SEED_RC"
++    fi
++  fi
++else
++  node ace db:seed
++fi
+ 
+ # Start background workers for all queues
+ echo "Starting background workers for all queues..."

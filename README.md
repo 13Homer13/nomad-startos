@@ -44,6 +44,7 @@ The patches, each applied in numeric order:
 | `0004-startos-disk-gpu-benchmark.patch`  | Write disk info and run the benchmark locally; GPU is the Ollama package's job  |
 | `0006-startos-links.patch`               | Serve app links from this package's interface addresses instead of guessing     |
 | `0007-startos-ollama.patch`              | Take Ollama from the package's bridge address; hide the remote-host setting     |
+| `0008-startos-boot-races.patch`          | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`     |
 
 | Subcontainer  | Image                    | Purpose                                                                |
 | ------------- | ------------------------ | ---------------------------------------------------------------------- |

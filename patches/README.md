@@ -20,5 +20,6 @@ never edited or forked.
 | 0004 | Upstream can read disk info and run the benchmark without Docker. |
 | 0006 | Upstream builds app links from a configurable address list. |
 | 0007 | Upstream accepts an externally supplied Ollama URL that outranks the saved remote URL. |
+| 0008 | Under `NOMAD_RUNTIME=startos`: `version_check_provider` resolves the logger from the container, and `install/entrypoint.sh` tolerates only a late ioredis "Connection is closed" after `db:seed`. |
 
 `0005` was removed: it only relaxed a session-cookie flag, and no session middleware is enabled upstream.

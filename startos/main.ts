@@ -329,8 +329,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
           '/data/kiwix-library.xml',
           '--monitorLibrary',
           '--address=all',
-          `--port=${kiwixPort}`,
         ]),
+        // The image's start.sh already adds --port=$PORT, so the port comes from PORT below.
         env: {
           PORT: String(kiwixPort),
         },
